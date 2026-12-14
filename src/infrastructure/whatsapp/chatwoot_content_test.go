@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -10,45 +11,6 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"google.golang.org/protobuf/proto"
 )
-
-// --- Fakes implementing the structural interfaces extractStructuredMessageContent
-// matches against. The production code asserts payload values against anonymous
-// interfaces (interface{ GetDegreesLatitude()... }), so a test type only needs the
-// matching method set — it does NOT need to be the real protobuf type. Each fake is
-// given a unique name (ccTest* prefix) to avoid colliding with helpers in sibling
-// test files in this package.
-
-// ccTestLocation satisfies the location interface (lat/long/name) used by the
-// data["location"] branch.
-type ccTestLocation struct {
-	lat  float64
-	long float64
-	name string
-}
-
-func (l ccTestLocation) GetDegreesLatitude() float64  { return l.lat }
-func (l ccTestLocation) GetDegreesLongitude() float64 { return l.long }
-func (l ccTestLocation) GetName() string              { return l.name }
-
-// ccTestLiveLocation satisfies the live_location interface, which deliberately
-// lacks GetName — exercising the separate live-location branch.
-type ccTestLiveLocation struct {
-	lat  float64
-	long float64
-}
-
-func (l ccTestLiveLocation) GetDegreesLatitude() float64  { return l.lat }
-func (l ccTestLiveLocation) GetDegreesLongitude() float64 { return l.long }
-
-// ccTestList satisfies the list interface (GetTitle).
-type ccTestList struct{ title string }
-
-func (l ccTestList) GetTitle() string { return l.title }
-
-// ccTestOrder satisfies the order interface (GetOrderTitle).
-type ccTestOrder struct{ title string }
-
-func (o ccTestOrder) GetOrderTitle() string { return o.title }
 
 // ccTestContactIface satisfies the GetDisplayName/GetVcard interface branch in
 // extractContactDetails — the path the real waE2E.ContactMessage takes.
@@ -138,11 +100,6 @@ func TestExtractChatwootContactInfo(t *testing.T) {
 		// messages collapse into one conversation). With no client in context
 		// getGroupName returns "", so Name falls back to "Group: <extracted phone>".
 		groupJID := "120363999000111@g.us"
-		// Seed the cache with an empty name so the fallback is deterministic even
-		// if another test in this package has set a global WhatsApp client. A
-		// cached "" still flows to the "Group: <phone>" fallback. This is a fresh
-		// entry (TTL in the future), so no timing dependency is introduced.
-		setCachedGroupName(groupJID, "")
 		info, err := extractChatwootContactInfo(ctx, map[string]any{
 			"from":      "628111@s.whatsapp.net",
 			"chat_id":   groupJID,
@@ -170,7 +127,6 @@ func TestExtractChatwootContactInfo(t *testing.T) {
 
 	t.Run("group fallback prefix even when from_name empty", func(t *testing.T) {
 		groupJID := "120363222333444@g.us"
-		setCachedGroupName(groupJID, "")
 		info, err := extractChatwootContactInfo(ctx, map[string]any{
 			"from":    "628111@s.whatsapp.net",
 			"chat_id": groupJID,
@@ -376,7 +332,7 @@ func TestBuildChatwootMessageContent(t *testing.T) {
 		// the content instead of leaving it blank.
 		content, _ := buildChatwootMessageContent(map[string]any{
 			"body":     "",
-			"location": ccTestLocation{lat: 1.5, long: 2.5, name: "Office"},
+			"location": map[string]any{"latitude": 1.5, "longitude": 2.5, "name": "Office"},
 		}, false, "")
 		if content != "Location: Office (1.500000, 2.500000)" {
 			t.Fatalf("expected structured location content, got %q", content)
@@ -492,6 +448,104 @@ func TestBuildChatwootMessageContent(t *testing.T) {
 		}
 	})
 
+	t.Run("poll creation renders question and options", func(t *testing.T) {
+		poll := &webhookPollPayload{
+			Type:     "creation",
+			Question: "Best day?",
+			Options:  []webhookPollOptionPayload{{Name: "Saturday"}, {Name: "Sunday"}},
+		}
+		// The live payload carries the struct; the retry queue replays it as JSON.
+		raw, err := json.Marshal(map[string]any{"body": "Poll: Best day?", "poll": poll})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var replayed map[string]any
+		if err := json.Unmarshal(raw, &replayed); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range map[string]map[string]any{
+			"live":   {"body": "Poll: Best day?", "poll": poll},
+			"replay": replayed,
+		} {
+			content, atts := buildChatwootMessageContent(data, true, "Alice")
+			if content != "Alice: 📊 Poll: Best day?\n• Saturday\n• Sunday" {
+				t.Fatalf("%s: unexpected poll content: %q", name, content)
+			}
+			if len(atts) != 0 {
+				t.Fatalf("%s: expected no attachments, got %v", name, atts)
+			}
+		}
+	})
+
+	t.Run("poll creation keeps WhatsApp formatting", func(t *testing.T) {
+		poll := &webhookPollPayload{
+			Type:     "creation",
+			Question: "*Best* day?",
+			Options:  []webhookPollOptionPayload{{Name: "_Saturday_"}, {Name: "Sunday*"}},
+		}
+		want := "📊 Poll: " + utils.WhatsAppToChatwootMarkdown("*Best* day?") +
+			"\n• " + utils.WhatsAppToChatwootMarkdown("_Saturday_") +
+			"\n• " + utils.WhatsAppToChatwootMarkdown("Sunday*")
+		if want == "📊 Poll: *Best* day?\n• _Saturday_\n• Sunday*" {
+			t.Fatal("test input must exercise a conversion")
+		}
+		raw, err := json.Marshal(map[string]any{"poll": poll})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var replayed map[string]any
+		if err := json.Unmarshal(raw, &replayed); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range map[string]map[string]any{
+			"live":   {"poll": poll},
+			"replay": replayed,
+		} {
+			if content, _ := buildChatwootMessageContent(data, false, ""); content != want {
+				t.Fatalf("%s: got %q, want %q", name, content, want)
+			}
+		}
+	})
+
+	t.Run("poll vote keeps its body", func(t *testing.T) {
+		content, _ := buildChatwootMessageContent(map[string]any{
+			"body": "Poll vote: Saturday",
+			"poll": &webhookPollPayload{Type: "vote", Question: "Best day?"},
+		}, false, "")
+		if content != "Poll vote: Saturday" {
+			t.Fatalf("expected the vote body unchanged, got %q", content)
+		}
+	})
+
+	t.Run("poll edit renders the new options", func(t *testing.T) {
+		content, _ := buildChatwootMessageContent(map[string]any{
+			"body": "Poll edited: Best day?",
+			"poll": &webhookPollPayload{
+				Type:     "edit",
+				Question: "Best day?",
+				Options:  []webhookPollOptionPayload{{Name: "Monday"}, {Name: "Sunday"}},
+			},
+		}, false, "")
+		if content != "📊 Poll edited: Best day?\n• Monday\n• Sunday" {
+			t.Fatalf("unexpected poll edit content: %q", content)
+		}
+	})
+
+	t.Run("undecrypted poll edit keeps its body", func(t *testing.T) {
+		content, _ := buildChatwootMessageContent(map[string]any{
+			"body": "Poll edited: Best day?",
+			"poll": &webhookPollPayload{
+				Type:             "edit",
+				Question:         "Best day?",
+				Options:          []webhookPollOptionPayload{{Name: "Saturday"}},
+				ResolutionStatus: pollResolutionDecryptFailed,
+			},
+		}, false, "")
+		if content != "Poll edited: Best day?" {
+			t.Fatalf("expected the edit body unchanged, got %q", content)
+		}
+	})
+
 	t.Run("group with attachment but empty content prepends sender (media)", func(t *testing.T) {
 		// A group media message with no text still credits the sender via the
 		// "<sender>: (media)" form so the inbox shows attribution.
@@ -541,7 +595,7 @@ func TestBuildChatwootMessageContent(t *testing.T) {
 		// "image"/"video"/"document" keys can't represent without one
 		// overwriting another.
 		content, atts := buildChatwootMessageContent(map[string]any{
-			"interactive":      "Check our products",
+			"interactive":       "Check our products",
 			"interactive_media": []string{"/tmp/wa/card1.jpg", "/tmp/wa/card2.jpg"},
 		}, false, "")
 		if content != "Check our products" {
@@ -698,7 +752,7 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 
 	t.Run("location with name", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
-			"location": ccTestLocation{lat: -6.2, long: 106.8, name: "HQ"},
+			"location": map[string]any{"degreesLatitude": -6.2, "degreesLongitude": 106.8, "name": "HQ"},
 		})
 		if got != "Location: HQ (-6.200000, 106.800000)" {
 			t.Fatalf("got %q", got)
@@ -708,16 +762,14 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 	t.Run("location without name omits the label", func(t *testing.T) {
 		// Empty name → the coordinates-only form (no "Name (" wrapper).
 		got := extractStructuredMessageContent(map[string]any{
-			"location": ccTestLocation{lat: -6.2, long: 106.8},
+			"location": map[string]any{"latitude": -6.2, "longitude": 106.8},
 		})
 		if got != "Location: -6.200000, 106.800000" {
 			t.Fatalf("got %q", got)
 		}
 	})
 
-	t.Run("location value not implementing interface yields generic", func(t *testing.T) {
-		// A non-nil location that does not satisfy the interface still produces a
-		// readable sentinel rather than crashing.
+	t.Run("location without coordinates yields generic", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
 			"location": "raw string location",
 		})
@@ -728,14 +780,14 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 
 	t.Run("live_location", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
-			"live_location": ccTestLiveLocation{lat: 1.1, long: 2.2},
+			"live_location": map[string]any{"degreesLatitude": 1.1, "degreesLongitude": 2.2},
 		})
 		if got != "Live Location: 1.100000, 2.200000" {
 			t.Fatalf("got %q", got)
 		}
 	})
 
-	t.Run("live_location not implementing interface yields generic", func(t *testing.T) {
+	t.Run("live_location with invalid shape yields generic", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
 			"live_location": 123,
 		})
@@ -746,7 +798,7 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 
 	t.Run("list with title", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
-			"list": ccTestList{title: "Menu"},
+			"list": map[string]any{"title": "Menu"},
 		})
 		if got != "List: Menu" {
 			t.Fatalf("got %q", got)
@@ -754,16 +806,15 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 	})
 
 	t.Run("list with empty title yields generic", func(t *testing.T) {
-		// Implements the interface but title is empty → generic "List message".
 		got := extractStructuredMessageContent(map[string]any{
-			"list": ccTestList{title: ""},
+			"list": map[string]any{"title": ""},
 		})
 		if got != "List message" {
 			t.Fatalf("got %q", got)
 		}
 	})
 
-	t.Run("list not implementing interface yields generic", func(t *testing.T) {
+	t.Run("list with invalid shape yields generic", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
 			"list": "raw",
 		})
@@ -774,7 +825,7 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 
 	t.Run("order with title", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
-			"order": ccTestOrder{title: "Pizza"},
+			"order": map[string]any{"orderTitle": "Pizza"},
 		})
 		if got != "Order: Pizza" {
 			t.Fatalf("got %q", got)
@@ -783,14 +834,14 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 
 	t.Run("order with empty title yields generic", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
-			"order": ccTestOrder{title: ""},
+			"order": map[string]any{"orderTitle": ""},
 		})
 		if got != "Order message" {
 			t.Fatalf("got %q", got)
 		}
 	})
 
-	t.Run("order not implementing interface yields generic", func(t *testing.T) {
+	t.Run("order with invalid shape yields generic", func(t *testing.T) {
 		got := extractStructuredMessageContent(map[string]any{
 			"order": 42,
 		})
@@ -804,7 +855,7 @@ func TestExtractStructuredMessageContentVariants(t *testing.T) {
 		// `&& contact != nil` guard), so a sibling location branch still wins.
 		got := extractStructuredMessageContent(map[string]any{
 			"contact":  nil,
-			"location": ccTestLocation{lat: 1, long: 2, name: "X"},
+			"location": map[string]any{"latitude": 1.0, "longitude": 2.0, "name": "X"},
 		})
 		if got != "Location: X (1.000000, 2.000000)" {
 			t.Fatalf("got %q", got)
@@ -1003,19 +1054,20 @@ func TestIsEventWhitelisted(t *testing.T) {
 // expiry timing. setCachedGroupName stores with a future TTL, so a subsequent load
 // returns (name, true); an unknown key returns ("", false).
 func TestGroupNameCache(t *testing.T) {
+	const groupNameCacheTestDevice = "15550000001@s.whatsapp.net"
 	t.Run("store then load returns cached name", func(t *testing.T) {
 		// Use a JID unlikely to collide with other tests so a leftover entry from a
 		// prior run can't mask a regression.
 		jid := "cachetest-store@g.us"
-		setCachedGroupName(jid, "My Group")
-		name, ok := getCachedGroupName(jid)
+		setCachedGroupName(groupNameCacheTestDevice, jid, "My Group")
+		name, ok := getCachedGroupName(groupNameCacheTestDevice, jid)
 		if !ok || name != "My Group" {
 			t.Fatalf("expected ('My Group', true), got (%q, %v)", name, ok)
 		}
 	})
 
 	t.Run("unknown key returns empty and false", func(t *testing.T) {
-		name, ok := getCachedGroupName("cachetest-missing@g.us")
+		name, ok := getCachedGroupName(groupNameCacheTestDevice, "cachetest-missing@g.us")
 		if ok || name != "" {
 			t.Fatalf("expected ('', false) for unknown key, got (%q, %v)", name, ok)
 		}
@@ -1025,8 +1077,8 @@ func TestGroupNameCache(t *testing.T) {
 		// Storing an empty name is meaningful (it records "we tried and got nothing")
 		// — load must still return ok=true so callers don't re-fetch.
 		jid := "cachetest-empty@g.us"
-		setCachedGroupName(jid, "")
-		name, ok := getCachedGroupName(jid)
+		setCachedGroupName(groupNameCacheTestDevice, jid, "")
+		name, ok := getCachedGroupName(groupNameCacheTestDevice, jid)
 		if !ok || name != "" {
 			t.Fatalf("expected ('', true) for empty cached name, got (%q, %v)", name, ok)
 		}

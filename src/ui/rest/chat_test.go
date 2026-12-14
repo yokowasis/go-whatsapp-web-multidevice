@@ -3,6 +3,7 @@ package rest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -85,6 +86,8 @@ func TestChatJIDParamRejectsMalformedEscape(t *testing.T) {
 // records the RequestChatHistory call, for exercising the REST handler alone.
 type requestChatHistorySpy struct {
 	lastRequest domainChat.RequestChatHistoryRequest
+	lastRead    domainChat.MarkChatAsReadRequest
+	lastJID     string
 	calls       int
 }
 
@@ -96,16 +99,42 @@ func (s *requestChatHistorySpy) GetChatMessages(context.Context, domainChat.GetC
 	return domainChat.GetChatMessagesResponse{}, nil
 }
 
-func (s *requestChatHistorySpy) PinChat(context.Context, domainChat.PinChatRequest) (domainChat.PinChatResponse, error) {
+func (s *requestChatHistorySpy) PinChat(_ context.Context, req domainChat.PinChatRequest) (domainChat.PinChatResponse, error) {
+	s.lastJID = req.ChatJID
 	return domainChat.PinChatResponse{}, nil
 }
 
-func (s *requestChatHistorySpy) SetDisappearingTimer(context.Context, domainChat.SetDisappearingTimerRequest) (domainChat.SetDisappearingTimerResponse, error) {
+func (s *requestChatHistorySpy) SetDisappearingTimer(_ context.Context, req domainChat.SetDisappearingTimerRequest) (domainChat.SetDisappearingTimerResponse, error) {
+	s.lastJID = req.ChatJID
 	return domainChat.SetDisappearingTimerResponse{}, nil
 }
 
-func (s *requestChatHistorySpy) ArchiveChat(context.Context, domainChat.ArchiveChatRequest) (domainChat.ArchiveChatResponse, error) {
+func (s *requestChatHistorySpy) ArchiveChat(_ context.Context, req domainChat.ArchiveChatRequest) (domainChat.ArchiveChatResponse, error) {
+	s.lastJID = req.ChatJID
 	return domainChat.ArchiveChatResponse{}, nil
+}
+
+func TestChatActionsUseRouteJID(t *testing.T) {
+	for _, action := range []string{"pin", "archive", "disappearing"} {
+		t.Run(action, func(t *testing.T) {
+			app := fiber.New()
+			spy := &requestChatHistorySpy{}
+			InitRestChat(app, spy)
+			req := httptest.NewRequest("POST", "/chat/123%40g.us/"+action, strings.NewReader(`{"chat_jid":"456@g.us"}`))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, fiber.StatusOK, resp.StatusCode)
+			require.Equal(t, "123@g.us", spy.lastJID)
+		})
+	}
+}
+
+func (s *requestChatHistorySpy) MarkChatAsRead(_ context.Context, request domainChat.MarkChatAsReadRequest) (domainChat.MarkChatAsReadResponse, error) {
+	s.calls++
+	s.lastRead = request
+	return domainChat.MarkChatAsReadResponse{Status: "success", ChatJID: request.ChatJID}, nil
 }
 
 func (s *requestChatHistorySpy) RequestChatHistory(_ context.Context, request domainChat.RequestChatHistoryRequest) (domainChat.RequestChatHistoryResponse, error) {
@@ -153,4 +182,43 @@ func TestRequestChatHistoryIgnoresConflictingBodyChatJID(t *testing.T) {
 	require.Equal(t, 1, spy.calls)
 	require.Equal(t, "6289685028129@s.whatsapp.net", spy.lastRequest.ChatJID)
 	require.Equal(t, 50, spy.lastRequest.Count)
+}
+
+func TestMarkChatAsReadUsesRouteJIDAndBody(t *testing.T) {
+	app := fiber.New()
+	spy := &requestChatHistorySpy{}
+	controller := &Chat{Service: spy}
+	app.Post("/chat/:chat_jid/read", controller.MarkChatAsRead)
+
+	for _, read := range []bool{true, false} {
+		body := fmt.Sprintf(`{"chat_jid":"other@s.whatsapp.net","read":%t}`, read)
+		req := httptest.NewRequest("POST", "/chat/120363025982934543%40g.us/read", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, fiber.StatusOK, resp.StatusCode)
+		require.Equal(t, "120363025982934543@g.us", spy.lastRead.ChatJID)
+		require.NotNil(t, spy.lastRead.Read)
+		require.Equal(t, read, *spy.lastRead.Read)
+	}
+	require.Equal(t, 2, spy.calls)
+}
+
+func TestMarkChatAsReadKeepsMissingFlagNil(t *testing.T) {
+	for _, body := range []string{`{}`, `{"read":null}`} {
+		app := fiber.New()
+		spy := &requestChatHistorySpy{}
+		controller := &Chat{Service: spy}
+		app.Post("/chat/:chat_jid/read", controller.MarkChatAsRead)
+
+		req := httptest.NewRequest("POST", "/chat/6289685028129%40s.whatsapp.net/read", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Nil(t, spy.lastRead.Read, "body %s must not turn into mark as unread", body)
+	}
 }

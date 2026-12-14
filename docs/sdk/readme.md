@@ -1,0 +1,90 @@
+# Official GOWA SDKs
+
+Use the OpenAPI `info.version` shipped with your GOWA release to select a
+compatible SDK. The table below includes the Go patch for OpenAPI 10.3.0.
+
+## Joined groups (unreleased)
+
+The SDKs listed below predate the optional `participants` query on
+`GET /user/my/groups`. With clients generated from the updated contract,
+use `.Participants(true)` in Go or pass `true` after `offset` in Node and PHP.
+If you pass Axios options or the PHP content type positionally, move that
+argument to sixth place and pass `false` in fifth place for summaries only.
+Use the separate participant endpoint for display names.
+
+## CSV Blast and storage
+
+OpenAPI 10.3.0 adds eight Blast operations to the send API.
+Check `GET /app/info` for `results.blast_sends` and use a client generated from
+that contract. The 10.2.0 packages predate Blast.
+
+| SDK | Install for OpenAPI 10.3.0 |
+| --- | --- |
+| Go | `go get github.com/aldinokemal/gowa-sdk-go/v10@v10.3.1` |
+| Node / TypeScript | `npm install @aldinokemal2104/gowa-sdk-node@10.3.0` |
+| PHP | `composer require aldinokemal/gowa-sdk-php:10.3.0` |
+
+Use [Go SDK v10.3.1](https://github.com/aldinokemal/gowa-sdk-go/tree/v10.3.1)
+for Blast images and videos. The original Go v10.3.0 client sends those files
+as `application/octet-stream`, which GOWA rejects. This fix only requires a
+Go client update. The server and OpenAPI version remain at 10.3.0.
+
+See the [REST examples](https://docs.gowaoss.dev/examples/scheduled-sends#gowa-blast)
+and [OpenAPI specification](../openapi.yaml) for the CSV and media fields.
+
+Use the same device for preview and creation. Compare the preview's
+`sender_ref` with `GET /devices/{device_id}`. The default device list omits
+this field for compatibility with older clients. Include that value and a unique
+`Idempotency-Key` when creating the campaign. Reuse the key only for an
+unchanged retry. Keep database URIs on the server. Changing chat storage to
+[PostgreSQL](../neon.md) requires no SDK configuration.
+
+## Legacy SDKs
+
+The legacy SDKs published for GOWA v9.11.0 contain OpenAPI 9.7.0 and use the
+following install commands:
+
+| SDK | Install |
+| --- | --- |
+| [Go](https://github.com/aldinokemal/gowa-sdk-go) | `go get github.com/aldinokemal/gowa-sdk-go/v9@v9.11.0` |
+| [Node / TypeScript](https://github.com/aldinokemal/gowa-sdk-node) | `npm install @aldinokemal2104/gowa-sdk-node@9.11.0` |
+| [PHP](https://github.com/aldinokemal/gowa-sdk-php) | `composer require aldinokemal/gowa-sdk-php:9.11.0` |
+
+PHP keeps the `SdkWhatsappWebMultiDevice` namespace. The Go import path includes
+the OpenAPI major version. Node and PHP consumers using an older SDK should
+review generated method signatures when moving to GOWA 9.
+
+## Automatic releases
+
+After both GOWA binary release jobs succeed for a stable tag, GitHub Actions
+sends the tag and its commit SHA to each SDK repository. Each SDK generates from
+that exact `docs/openapi.yaml` when the OpenAPI version increases. Each workflow
+skips versions already covered by its SDK. Go publishes a module tag, Node
+publishes to npm, and PHP publishes a tag for Composer. Configure automatic
+Packagist updates in the PHP repository.
+
+Go SDK v10.3.1 already covers OpenAPI 10.3.0. When changing the API,
+choose an unused OpenAPI version above 10.3.1 to avoid a Go tag collision.
+
+During the transition, pin new packages explicitly if their OpenAPI version
+sorts below the legacy SDK version `9.11.0`. Node puts those releases on
+npm's `openapi` dist-tag.
+
+The legacy `9.11.0` packages provide OpenAPI `9.7.0` only. If a GOWA release
+uses OpenAPI `9.11.0`, the SDK workflows reject publication because that version
+is already occupied. To publish SDKs for that contract, set `info.version` to
+a higher unused version, such as `9.11.1` if available, before tagging a new
+GOWA release. Install the SDK at that new OpenAPI version once it is published.
+
+Install a GitHub App under `aldinokemal` with repository Contents write access
+and limit the installation to `gowa-sdk-go`, `gowa-sdk-node`, and `gowa-sdk-php`.
+Set `SDK_RELEASE_APP_CLIENT_ID` as a GOWA Actions variable and
+`SDK_RELEASE_APP_PRIVATE_KEY` as a GOWA Actions secret. The dispatch job mints a
+short-lived token separately for each SDK repository. Each SDK's README
+documents any registry setup. GOWA's binary release can run before the SDK
+dispatcher is configured. Its SDK job writes a warning and skips dispatch in
+that case.
+
+Run **Release SDKs** in this repository to dispatch a previously published
+stable GOWA release. For a validation run that does not publish, run the
+individual SDK's release workflow with its publish option unchecked.

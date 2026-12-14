@@ -1,0 +1,111 @@
+# Media storage and cleanup
+
+GOWA currently has no age-based retention setting or cleanup endpoint for received
+media. Operators can remove old downloaded files manually without deleting the
+WhatsApp session or chat databases.
+
+## Storage locations
+
+Paths are relative to GOWA's working directory: normally `src/` when running from
+source, the directory where you start the binary, or `/app` inside Docker. The
+repository's `docker-compose.yml` mounts `./storages` and `./statics` from the
+project root into `/app/storages` and `/app/statics`.
+
+| Path | Contents |
+| --- | --- |
+| `statics/media/` | Media downloaded for webhook payloads; REST/MCP downloads also use subdirectories by chat and message date. |
+| `storages/<timestamp>-<uuid>-<name>` | Private status and broadcast images, plus any older image copies. |
+| `storages/whatsapp.db` | Default SQLite store for WhatsApp sessions and keys. |
+| `storages/chatstorage.db` | Default SQLite store for the device registry, chat history, schedules, Blast and other application records. |
+| `storages/oauth.db` | Default SQLite store for MCP OAuth when enabled. |
+| `storages/scheduled/` | Attachments retained for scheduled sends. Let the scheduler manage these files. |
+| `storages/blasts/` | Reserved for shared Blast attachments. Keep exports, backups and other files outside this directory. |
+| `storages/ui/` | Cached web dashboard. |
+| `storages/history-*.json` | Plaintext history dumps from older versions. The commands below leave them intact. |
+
+On a fresh volume, a PostgreSQL `DB_URI` covers every table by default.
+Upgrades retain each existing default SQLite chat or OAuth store. Explicit
+`DB_KEYS_URI`, `CHAT_STORAGE_URI` and `MCP_OAUTH_DB_URI` settings take precedence. Media and queued
+attachments stay on disk. Preserve both volumes and all configured databases.
+[Check the existing stores](neon.md#existing-installations) before switching databases.
+Startup cleanup can remove uploads that have no matching job in the selected store.
+
+GOWA v10 stores ordinary incoming images once in `statics/media/` and processes
+history sync directly into the database. Review any old dumps separately because
+they can contain private conversations. Upgrading leaves existing files in place.
+Never delete the whole `storages/` directory to reclaim media space. Keep database files,
+their SQLite `-wal`/`-shm` sidecars, and all Scheduled and Blast attachments. If you use custom
+database paths or store your own files in these directories, exclude them before
+running cleanup.
+
+Blast keeps one shared attachment at `storages/blasts/<job-id>/<upload-uuid>/attachment`.
+At startup, GOWA removes orphan uploads only under generated job IDs (UUIDv4 or
+64 lowercase hex digits) and UUIDv4 upload directories. It also recognizes the
+older `file-`, `image-` and `video-` filename prefixes. Startup skips symlinks and
+upload directories containing more than one entry. Restore the chat database and
+its matching uploads together before starting GOWA.
+
+Run only one GOWA server per chat database. Before downgrading to a version
+without Blast, let all Blasts finish or cancel them. Wait until every job
+reports `sending: 0`, then stop GOWA before starting the older version.
+Older versions leave Blast jobs in place even when you delete a device.
+Pending sends can resume on a later upgrade.
+
+To generate a PDF thumbnail, GOWA writes a copy of the document and the
+rendered page to a private directory under the system temporary directory.
+It removes the directory when processing finishes. If you override `TMPDIR`,
+keep it outside the public `statics/` directory.
+
+## Preview and remove old media
+
+Choose a retention period that allows webhook consumers and Chatwoot to finish
+copying attachments. Deletion makes previously returned local file paths and
+static URLs unavailable. It does not delete messages from WhatsApp or GOWA's chat
+history. A later media download may succeed if the stored metadata and WhatsApp's
+copy are still available; do not rely on that as a backup.
+
+Pause GOWA and any other writers during cleanup, and back up files you still need.
+Run these commands from the directory containing the deployment's `statics/` and
+`storages/`. For the repository's Docker Compose bind mounts, this is the project
+root on the host. For named volumes or custom mounts, use their actual mounted
+directories. Restart GOWA after cleanup.
+
+The examples use GNU find on a Linux host. First preview files whose
+modification time is at least 31 full days ago (`-mtime +30` rounds down to whole
+24-hour periods). This is the local file age, not the original message date.
+
+```sh
+find ./statics/media -type f -mtime +30 -print
+find ./storages -maxdepth 1 -type f -mtime +30 \
+  -name '[0-9]*-????????-????-????-????-????????????*' -print
+```
+
+The second command only matches top-level filenames with the generated
+timestamp/UUID shape. It skips `storages/scheduled/`, `storages/blasts/` and `storages/ui/`.
+Neither command filters by extension, so extensionless downloads are included.
+Neither follows symbolic links. Review every selected path before deletion.
+
+After checking the preview, remove files with the same filters:
+
+```sh
+find ./statics/media -type f -mtime +30 -delete
+find ./storages -maxdepth 1 -type f -mtime +30 \
+  -name '[0-9]*-????????-????-????-????-????????????*' -delete
+```
+
+These commands leave directories in place and do not shrink the chat database.
+There is currently no age-based chat-history pruning API. Deleting a session or
+chat database is not a substitute for media retention.
+
+## Reduce future downloads
+
+Set `WHATSAPP_AUTO_DOWNLOAD_MEDIA=false` or start GOWA with
+`rest --auto-download-media=false`, then restart the service. For Docker Compose,
+recreate the container after changing its environment so the new setting takes
+effect. This stops automatic incoming-media downloads. Existing files and explicit
+REST/MCP media downloads remain available. Webhook consumers that require local
+media files must account for this setting.
+
+If you only want to skip status media, use `WHATSAPP_IGNORE_STATUS_MEDIA=true` or
+`--ignore-status-media=true`. Chat and message records can still grow independently
+of media downloads.

@@ -1,22 +1,14 @@
 package chatwoot
 
 import (
+	"context"
 	"sync"
 	"time"
-)
 
-// SyncState tracks what has been synced to avoid duplicates
-type SyncState struct {
-	DeviceID        string    `db:"device_id"`
-	ChatJID         string    `db:"chat_jid"`
-	LastSyncedMsgID string    `db:"last_synced_msg_id"`
-	LastSyncedTime  time.Time `db:"last_synced_time"`
-	SyncStatus      string    `db:"sync_status"` // pending, in_progress, completed, failed
-	MessagesSynced  int       `db:"messages_synced"`
-	MessagesFailed  int       `db:"messages_failed"`
-	CreatedAt       time.Time `db:"created_at"`
-	UpdatedAt       time.Time `db:"updated_at"`
-}
+	domainChatStorage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/utils"
+	"go.mau.fi/whatsmeow"
+)
 
 // SyncProgress tracks overall sync progress
 type SyncProgress struct {
@@ -43,7 +35,18 @@ type SyncOptions struct {
 	MaxMessagesPerChat  int           // Limit messages per chat to prevent huge syncs
 	BatchSize           int           // Messages per batch (for rate limiting)
 	DelayBetweenBatches time.Duration // Delay between batches
+
+	// RecoverExpiredMedia re-requests media that expired on WhatsApp's servers
+	// from the phone. Nil imports such media as unavailable.
+	RecoverExpiredMedia ExpiredMediaRecoverer
 }
+
+// ExpiredMediaRecoverer recovers the media of a stored message after
+// downloadErr, an expired-media download error, and stores the file in
+// storageLocation. The whatsapp package implements it and imports this one, so
+// callers pass it in. It waits for the phone, whose answer arrives on the
+// device event loop: a sync must not run on that loop.
+type ExpiredMediaRecoverer func(ctx context.Context, client *whatsmeow.Client, message *domainChatStorage.Message, storageLocation string, downloadErr error) (utils.ExtractedMedia, error)
 
 // SyncRequest is the API request for triggering a sync
 type SyncRequest struct {
@@ -51,13 +54,6 @@ type SyncRequest struct {
 	DaysLimit     int    `json:"days_limit,omitempty"`
 	IncludeMedia  *bool  `json:"include_media,omitempty"`
 	IncludeGroups *bool  `json:"include_groups,omitempty"`
-}
-
-// SyncResponse is the API response for sync operations
-type SyncResponse struct {
-	Status   string        `json:"status"`
-	Message  string        `json:"message"`
-	Progress *SyncProgress `json:"progress,omitempty"`
 }
 
 // DefaultSyncOptions returns reasonable default sync options

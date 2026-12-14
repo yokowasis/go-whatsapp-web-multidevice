@@ -117,6 +117,7 @@ func ValidateSetGroupPhoto(ctx context.Context, request domainGroup.SetGroupPhot
 		validation.Field(&request.GroupID, validation.Required),
 		// Photo can be nil to remove the photo, so it's not required
 		// If photo is provided, we could add file type validation here if needed
+		validation.Field(&request.PhotoURL, httpURL),
 	)
 
 	if err != nil {

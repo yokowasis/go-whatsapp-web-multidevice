@@ -1,5 +1,7 @@
 package chat
 
+import "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/pagination"
+
 // Request and Response structures for chat operations
 
 type ListChatsRequest struct {
@@ -11,8 +13,8 @@ type ListChatsRequest struct {
 }
 
 type ListChatsResponse struct {
-	Data       []ChatInfo         `json:"data"`
-	Pagination PaginationResponse `json:"pagination"`
+	Data       []ChatInfo          `json:"data"`
+	Pagination pagination.Metadata `json:"pagination"`
 }
 
 type GetChatMessagesRequest struct {
@@ -27,9 +29,9 @@ type GetChatMessagesRequest struct {
 }
 
 type GetChatMessagesResponse struct {
-	Data       []MessageInfo      `json:"data"`
-	Pagination PaginationResponse `json:"pagination"`
-	ChatInfo   ChatInfo           `json:"chat_info"`
+	Data       []MessageInfo       `json:"data"`
+	Pagination pagination.Metadata `json:"pagination"`
+	ChatInfo   ChatInfo            `json:"chat_info"`
 }
 
 // Pin Chat operations
@@ -66,19 +68,15 @@ type MessageInfo struct {
 	MediaType         string         `json:"media_type"`
 	Reactions         []ReactionInfo `json:"reactions,omitempty"`
 	// CallMetadata is JSON when media_type is "call" (incoming call log).
-	CallMetadata     string `json:"call_metadata,omitempty"`
+	CallMetadata string `json:"call_metadata,omitempty"`
+	// ContextMetadata is a JSON string containing replied_to_id when this message is a reply.
+	ContextMetadata  string `json:"context_metadata,omitempty"`
 	ReferralMetadata string `json:"referral_metadata,omitempty"`
 	Filename         string `json:"filename"`
 	URL              string `json:"url"`
 	FileLength       uint64 `json:"file_length"`
 	CreatedAt        string `json:"created_at"`
 	UpdatedAt        string `json:"updated_at"`
-}
-
-type PaginationResponse struct {
-	Limit  int `json:"limit"`
-	Offset int `json:"offset"`
-	Total  int `json:"total"`
 }
 
 // Disappearing Messages operations
@@ -106,6 +104,22 @@ type RequestChatHistoryResponse struct {
 	RequestedCount  int    `json:"requested_count"`
 	AnchorMessageID string `json:"anchor_message_id"`
 	AnchorTimestamp string `json:"anchor_timestamp"`
+}
+
+// Mark Chat As Read operations
+type MarkChatAsReadRequest struct {
+	ChatJID string `json:"chat_jid" uri:"chat_jid"`
+	// Read is required: true marks the chat as read, false as unread. A
+	// pointer, so a request without the field is rejected instead of marking
+	// the chat as unread.
+	Read *bool `json:"read"`
+}
+
+type MarkChatAsReadResponse struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+	ChatJID string `json:"chat_jid"`
+	Read    bool   `json:"read"`
 }
 
 // Archive Chat operations

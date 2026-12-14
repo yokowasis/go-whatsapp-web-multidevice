@@ -75,15 +75,15 @@ func forwardNewsletterJoinToWebhook(ctx context.Context, evt *events.NewsletterJ
 	}
 
 	body := map[string]any{
-		"event":     "newsletter.joined",
+		"event":     EventTypeNewsletterJoined,
 		"payload":   payload,
 		"timestamp": time.Now().Format(time.RFC3339),
 	}
 	if deviceID != "" {
-		body["device_id"] = deviceID
+		body["device_jid"] = deviceID
 	}
 
-	return forwardPayloadToConfiguredWebhooks(ctx, body, "newsletter.joined")
+	return forwardPayloadToConfiguredWebhooks(ctx, body, EventTypeNewsletterJoined)
 }
 
 func forwardNewsletterLeaveToWebhook(ctx context.Context, evt *events.NewsletterLeave, deviceID string) error {
@@ -93,28 +93,44 @@ func forwardNewsletterLeaveToWebhook(ctx context.Context, evt *events.Newsletter
 	}
 
 	body := map[string]any{
-		"event":     "newsletter.left",
+		"event":     EventTypeNewsletterLeft,
 		"payload":   payload,
 		"timestamp": time.Now().Format(time.RFC3339),
 	}
 	if deviceID != "" {
-		body["device_id"] = deviceID
+		body["device_jid"] = deviceID
 	}
 
-	return forwardPayloadToConfiguredWebhooks(ctx, body, "newsletter.left")
+	return forwardPayloadToConfiguredWebhooks(ctx, body, EventTypeNewsletterLeft)
 }
 
 func forwardNewsletterLiveUpdateToWebhook(ctx context.Context, evt *events.NewsletterLiveUpdate, deviceID string) error {
+	return forwardPayloadToConfiguredWebhooks(ctx, newsletterLiveUpdateBody(evt, deviceID), EventTypeNewsletterMessage)
+}
+
+func newsletterLiveUpdateBody(evt *events.NewsletterLiveUpdate, deviceID string) map[string]any {
 	messages := make([]map[string]any, 0, len(evt.Messages))
 	for _, msg := range evt.Messages {
+		// Live updates usually carry only counters: the server omits the
+		// message ID, type and timestamp, so leave them out instead of
+		// sending empty strings and a zero time.
 		m := map[string]any{
-			"server_id":  msg.MessageServerID,
-			"message_id": string(msg.MessageID),
-			"type":       msg.Type,
-			"timestamp":  msg.Timestamp.Format(time.RFC3339),
+			"server_id": msg.MessageServerID,
+		}
+		if msg.MessageID != "" {
+			m["message_id"] = string(msg.MessageID)
+		}
+		if msg.Type != "" {
+			m["type"] = msg.Type
+		}
+		if !msg.Timestamp.IsZero() {
+			m["timestamp"] = msg.Timestamp.Format(time.RFC3339)
 		}
 		if msg.ViewsCount > 0 {
 			m["views_count"] = msg.ViewsCount
+		}
+		if msg.ForwardsCount > 0 {
+			m["forwards_count"] = msg.ForwardsCount
 		}
 		if len(msg.ReactionCounts) > 0 {
 			m["reaction_counts"] = msg.ReactionCounts
@@ -128,15 +144,14 @@ func forwardNewsletterLiveUpdateToWebhook(ctx context.Context, evt *events.Newsl
 	}
 
 	body := map[string]any{
-		"event":     "newsletter.message",
+		"event":     EventTypeNewsletterMessage,
 		"payload":   payload,
 		"timestamp": evt.Time.Format(time.RFC3339),
 	}
 	if deviceID != "" {
-		body["device_id"] = deviceID
+		body["device_jid"] = deviceID
 	}
-
-	return forwardPayloadToConfiguredWebhooks(ctx, body, "newsletter.message")
+	return body
 }
 
 func forwardNewsletterMuteChangeToWebhook(ctx context.Context, evt *events.NewsletterMuteChange, deviceID string) error {
@@ -146,13 +161,13 @@ func forwardNewsletterMuteChangeToWebhook(ctx context.Context, evt *events.Newsl
 	}
 
 	body := map[string]any{
-		"event":     "newsletter.mute",
+		"event":     EventTypeNewsletterMute,
 		"payload":   payload,
 		"timestamp": time.Now().Format(time.RFC3339),
 	}
 	if deviceID != "" {
-		body["device_id"] = deviceID
+		body["device_jid"] = deviceID
 	}
 
-	return forwardPayloadToConfiguredWebhooks(ctx, body, "newsletter.mute")
+	return forwardPayloadToConfiguredWebhooks(ctx, body, EventTypeNewsletterMute)
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
 	domainChatStorage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
@@ -16,14 +18,42 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
+// MessageWebhookTimeout bounds payload preparation, including large downloads.
+// HTTP delivery has a separate retry budget.
+const MessageWebhookTimeout = 5 * time.Minute
+
+var (
+	incomingMessageTasks sync.WaitGroup
+	messageWebhookSlots  = make(chan struct{}, 64)
+	autoReplySlots       = make(chan struct{}, 16)
+)
+
+// Acquire before spawning so a slow receiver cannot accumulate goroutines.
+// Only a full pool applies backpressure, after local storage. DisconnectAll
+// waits for admitted work after removing the event handlers.
+func startMessageTask(ctx context.Context, slots chan struct{}, timeout time.Duration, run func(context.Context)) {
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		log.Warnf("Message task cancelled before dispatch: %v", ctx.Err())
+		return
+	}
+	incomingMessageTasks.Go(func() {
+		defer func() { <-slots }()
+		workCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+		defer cancel()
+		run(workCtx)
+	})
+}
+
 func handleMessage(ctx context.Context, evt *events.Message, chatStorageRepo domainChatStorage.IChatStorageRepository, client *whatsmeow.Client) {
-	// Log message metadata
+	// Keep message bodies, media keys and protocol secrets out of logs.
+	// Escape metadata so sender-controlled fields cannot forge a second line.
 	metaParts := buildMessageMetaParts(evt)
-	log.Infof("Received message %s from %s (%s): %+v",
-		evt.Info.ID,
-		evt.Info.SourceString(),
-		strings.Join(metaParts, ", "),
-		evt.Message,
+	log.Infof("Received message %s from %s (%s)",
+		sanitizeLogText(evt.Info.ID),
+		sanitizeLogText(evt.Info.SourceString()),
+		sanitizeLogText(strings.Join(metaParts, ", ")),
 	)
 
 	// Materialize SecretEncryptedMessage{MESSAGE_EDIT} envelope (sent by recent
@@ -35,21 +65,24 @@ func handleMessage(ctx context.Context, evt *events.Message, chatStorageRepo dom
 	pollPayload := preparePollWebhookPayload(ctx, client, chatStorageRepo, evt)
 
 	if isReactionMessage(evt) {
-		if err := chatStorageRepo.CreateReaction(ctx, evt); err != nil {
-			log.Errorf("Failed to store incoming reaction %s: %v", evt.Info.ID, err)
+		ctx = effectiveStorageContext(ctx, chatStorageRepo)
+		reaction, err := reactionFromEvent(ctx, evt)
+		if err == nil && reaction != nil {
+			ctx = withRemovedReactionEmoji(ctx, reaction, chatStorageRepo)
+			err = chatStorageRepo.StoreReaction(reaction)
+		}
+		if err != nil {
+			log.Errorf("Failed to store incoming reaction %s: %v", sanitizeLogText(evt.Info.ID), err)
 		}
 
 		handleWebhookForward(ctx, evt, client, pollPayload)
 		return
 	}
 
-	if err := chatStorageRepo.CreateMessage(ctx, evt); err != nil {
+	if err := StoreMessageEvent(ctx, chatStorageRepo, evt); err != nil {
 		// Log storage errors to avoid silent failures that could lead to data loss
-		log.Errorf("Failed to store incoming message %s: %v", evt.Info.ID, err)
+		log.Errorf("Failed to store incoming message %s: %v", sanitizeLogText(evt.Info.ID), err)
 	}
-
-	// Handle image message if present
-	handleImageMessage(ctx, evt, client)
 
 	// Auto-mark message as read if configured
 	handleAutoMarkRead(ctx, evt, client)
@@ -63,7 +96,7 @@ func handleMessage(ctx context.Context, evt *events.Message, chatStorageRepo dom
 
 func buildMessageMetaParts(evt *events.Message) []string {
 	metaParts := []string{
-		fmt.Sprintf("pushname: %s", evt.Info.PushName),
+		fmt.Sprintf("pushname: %s", sanitizeLogText(evt.Info.PushName)),
 		fmt.Sprintf("timestamp: %s", evt.Info.Timestamp),
 	}
 	if evt.Info.Type != "" {
@@ -78,35 +111,60 @@ func buildMessageMetaParts(evt *events.Message) []string {
 	return metaParts
 }
 
-func shouldIgnoreImageDownload(autoDownloadMedia, ignoreStatusMedia bool, chatJID types.JID) bool {
-	if !autoDownloadMedia {
-		return true
+// sanitizeLogText escapes control characters (C0, DEL, C1) and the Unicode
+// line and paragraph separators so one log record stays one line.
+func sanitizeLogText(s string) string {
+	if !strings.ContainsFunc(s, isLogControl) {
+		return s
 	}
-	// Match on the JID's shape rather than struct equality: whatsmeow's
-	// broadcast branch assigns source.Chat without ToNonAD(), so a
-	// device-qualified status JID would not compare equal to
-	// types.StatusBroadcastJID. IsBroadcastList() is defined as "broadcast
-	// server and user != status", so negating it selects exactly status.
-	if ignoreStatusMedia && chatJID.Server == types.BroadcastServer && !chatJID.IsBroadcastList() {
-		return true
-	}
-	return false
-}
-
-func handleImageMessage(ctx context.Context, evt *events.Message, client *whatsmeow.Client) {
-	if shouldIgnoreImageDownload(config.WhatsappAutoDownloadMedia, config.WhatsappIgnoreStatusMedia, evt.Info.Chat) {
-		return
-	}
-	if client == nil {
-		return
-	}
-	if img := evt.Message.GetImageMessage(); img != nil {
-		if extracted, err := utils.ExtractMedia(ctx, client, config.PathStorages, img); err != nil {
-			log.Errorf("Failed to download image: %v", err)
-		} else {
-			log.Infof("Image downloaded to %s", extracted.MediaPath)
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for _, r := range s {
+		switch r {
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&b, `\x%02x`, r)
+			} else if isLogControl(r) {
+				fmt.Fprintf(&b, `\u%04x`, r)
+			} else {
+				b.WriteRune(r)
+			}
 		}
 	}
+	return b.String()
+}
+
+func isLogControl(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+}
+
+// Only broadcasts bypass webhook media extraction. Keep their images in the
+// private storage directory and honor status opt-out even for AD JIDs.
+func shouldDownloadBroadcastImage(autoDownloadMedia, ignoreStatusMedia bool, chatJID types.JID) bool {
+	return autoDownloadMedia && chatJID.Server == types.BroadcastServer &&
+		(!ignoreStatusMedia || chatJID.IsBroadcastList())
+}
+
+type imageMediaExtractor func(context.Context, *whatsmeow.Client, string, whatsmeow.DownloadableMessage) (utils.ExtractedMedia, error)
+
+func downloadBroadcastImage(ctx context.Context, evt *events.Message, client *whatsmeow.Client, extract imageMediaExtractor) {
+	img := evt.Message.GetImageMessage()
+	if img == nil || client == nil || !shouldDownloadBroadcastImage(config.WhatsappAutoDownloadMedia, config.WhatsappIgnoreStatusMedia, evt.Info.Chat) {
+		return
+	}
+	startMessageTask(ctx, messageWebhookSlots, MessageWebhookTimeout, func(ctx context.Context) {
+		if _, err := extract(ctx, client, config.PathStorages, img); err != nil {
+			log.Errorf("Failed to download image for message %s: %v", sanitizeLogText(evt.Info.ID), utils.MediaErrorForLog(err))
+		} else {
+			log.Infof("Image downloaded for message %s", sanitizeLogText(evt.Info.ID))
+		}
+	})
 }
 
 func handleAutoMarkRead(ctx context.Context, evt *events.Message, client *whatsmeow.Client) {
@@ -126,9 +184,9 @@ func handleAutoMarkRead(ctx context.Context, evt *events.Message, client *whatsm
 	sender := evt.Info.Sender
 
 	if err := client.MarkRead(ctx, messageIDs, timestamp, chat, sender); err != nil {
-		log.Warnf("Failed to mark message %s as read: %v", evt.Info.ID, err)
+		log.Warnf("Failed to mark message %s as read: %v", sanitizeLogText(evt.Info.ID), err)
 	} else {
-		log.Debugf("Marked message %s as read", evt.Info.ID)
+		log.Debugf("Marked message %s as read", sanitizeLogText(evt.Info.ID))
 	}
 }
 
@@ -147,19 +205,21 @@ func materializeSecretEditMessage(ctx context.Context, evt *events.Message, clie
 	if sem == nil || sem.GetSecretEncType() != waE2E.SecretEncryptedMessage_MESSAGE_EDIT {
 		return evt
 	}
-	decrypted, err := client.DecryptSecretEncryptedMessage(ctx, evt)
+	cloned := *evt
+	cloned.Message = msg
+	decrypted, err := client.DecryptSecretEncryptedMessage(ctx, &cloned)
 	if err != nil {
 		targetID := ""
 		if k := sem.GetTargetMessageKey(); k != nil {
 			targetID = k.GetID()
 		}
-		log.Warnf("Failed to decrypt SecretEncryptedMessage(MESSAGE_EDIT) for %s (target=%s): %v", evt.Info.ID, targetID, err)
+		log.Warnf("Failed to decrypt SecretEncryptedMessage(MESSAGE_EDIT) for %s (target=%s): %v", sanitizeLogText(evt.Info.ID), sanitizeLogText(targetID), err)
 		return evt
 	}
 	if decrypted == nil {
 		return evt
 	}
-	cloned := *evt
+	cloned.IsEdit = true
 	cloned.Message = decrypted
 	return &cloned
 }
@@ -183,21 +243,14 @@ func handleWebhookForward(ctx context.Context, evt *events.Message, client *what
 	// the Chatwoot pipeline rejects status@broadcast (a relayed status post
 	// would only spawn a noise "Status" contact), and plain webhook consumers
 	// must not receive broadcast noise just because Chatwoot is enabled.
-	if strings.Contains(evt.Info.SourceString(), "broadcast") {
+	if evt.Info.Chat.Server == types.BroadcastServer || evt.Info.Sender.Server == types.BroadcastServer {
+		downloadBroadcastImage(ctx, evt, client, utils.ExtractMedia)
 		return
 	}
 
-	// Forward to webhook if any webhook is configured (global or per-device)
-	// The forwardPayloadToConfiguredWebhooks function itself handles the no-op case
-	var pollPayload *webhookPollPayload
-	if len(preparedPoll) > 0 {
-		pollPayload = preparedPoll[0]
-	}
-	go func(e *events.Message, c *whatsmeow.Client, poll *webhookPollPayload) {
-		webhookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		if err := forwardMessageToWebhook(webhookCtx, c, e, poll); err != nil {
-			logrus.Error("Failed forward to webhook: ", err)
+	startMessageTask(ctx, messageWebhookSlots, MessageWebhookTimeout, func(ctx context.Context) {
+		if err := forwardMessageToWebhook(ctx, client, evt, preparedPoll...); err != nil {
+			logrus.Error("Failed to forward message to webhook: ", err)
 		}
-	}(evt, client, pollPayload)
+	})
 }

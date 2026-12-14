@@ -14,6 +14,7 @@ type Send struct {
 func InitRestSend(app fiber.Router, service domainSend.ISendUsecase) Send {
 	rest := Send{Service: service}
 	app.Post("/send/message", rest.SendText)
+	app.Post("/send/interactive", rest.SendInteractive)
 	app.Post("/send/image", rest.SendImage)
 	app.Post("/send/file", rest.SendFile)
 	app.Post("/send/video", rest.SendVideo)
@@ -28,6 +29,16 @@ func InitRestSend(app fiber.Router, service domainSend.ISendUsecase) Send {
 	return rest
 }
 
+// SendInteractive binds an immediate interactive request and returns the send result.
+func (controller *Send) SendInteractive(c fiber.Ctx) error {
+	var request domainSend.InteractiveRequest
+	utils.PanicIfNeeded(c.Bind().Body(&request))
+	utils.SanitizePhone(&request.Phone)
+	response, err := controller.Service.SendInteractive(c.Context(), request)
+	utils.PanicIfNeeded(err)
+	return c.JSON(utils.ResponseData{Status: 200, Code: "SUCCESS", Message: response.Status, Results: response})
+}
+
 func (controller *Send) SendText(c fiber.Ctx) error {
 	var request domainSend.MessageRequest
 	err := c.Bind().Body(&request)
@@ -35,7 +46,7 @@ func (controller *Send) SendText(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendText(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendText(whatsapp.ContextForChatwootRESTSend(c.Context()), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -60,7 +71,7 @@ func (controller *Send) SendImage(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendImage(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendImage(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -75,6 +86,7 @@ func (controller *Send) SendFile(c fiber.Ctx) error {
 	var request domainSend.FileRequest
 	err := c.Bind().Body(&request)
 	utils.PanicIfNeeded(err)
+	request.MIMEType = "" // Explicit MIME overrides belong to MCP inline uploads.
 
 	// Try to get file but ignore error if not provided (e.g. file_url is used instead)
 	if file, errFile := c.FormFile("file"); errFile == nil {
@@ -83,7 +95,7 @@ func (controller *Send) SendFile(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendFile(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendFile(whatsapp.ContextForChatwootRESTSend(c.Context()), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -106,7 +118,7 @@ func (controller *Send) SendVideo(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendVideo(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendVideo(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -129,7 +141,7 @@ func (controller *Send) SendSticker(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendSticker(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendSticker(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -147,7 +159,7 @@ func (controller *Send) SendContact(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendContact(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendContact(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -165,7 +177,7 @@ func (controller *Send) SendLink(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendLink(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendLink(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -183,7 +195,7 @@ func (controller *Send) SendLocation(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendLocation(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendLocation(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -198,6 +210,7 @@ func (controller *Send) SendAudio(c fiber.Ctx) error {
 	var request domainSend.AudioRequest
 	err := c.Bind().Body(&request)
 	utils.PanicIfNeeded(err)
+	request.MIMEType = "" // Only MCP inline uploads supply this override.
 
 	// Try to get file but ignore error if not provided
 	if audioFile, errFile := c.FormFile("audio"); errFile == nil {
@@ -206,7 +219,7 @@ func (controller *Send) SendAudio(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendAudio(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendAudio(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -224,7 +237,7 @@ func (controller *Send) SendPoll(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendPoll(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendPoll(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -240,7 +253,7 @@ func (controller *Send) SendPresence(c fiber.Ctx) error {
 	err := c.Bind().Body(&request)
 	utils.PanicIfNeeded(err)
 
-	response, err := controller.Service.SendPresence(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendPresence(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{
@@ -258,7 +271,7 @@ func (controller *Send) SendChatPresence(c fiber.Ctx) error {
 
 	utils.SanitizePhone(&request.Phone)
 
-	response, err := controller.Service.SendChatPresence(whatsapp.ContextWithDevice(c.Context(), getDeviceFromCtx(c)), request)
+	response, err := controller.Service.SendChatPresence(c.Context(), request)
 	utils.PanicIfNeeded(err)
 
 	return c.JSON(utils.ResponseData{

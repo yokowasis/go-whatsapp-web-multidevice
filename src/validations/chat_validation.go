@@ -9,13 +9,8 @@ import (
 )
 
 func ValidateListChats(ctx context.Context, request *domainChat.ListChatsRequest) error {
-	// Set default limit if not provided
-	if request.Limit == 0 {
-		request.Limit = 25
-	}
-
 	err := validation.ValidateStructWithContext(ctx, request,
-		validation.Field(&request.Limit, validation.Min(1), validation.Max(100)),
+		listLimit(&request.Limit),
 		validation.Field(&request.Offset, validation.Min(0)),
 	)
 
@@ -27,14 +22,9 @@ func ValidateListChats(ctx context.Context, request *domainChat.ListChatsRequest
 }
 
 func ValidateGetChatMessages(ctx context.Context, request *domainChat.GetChatMessagesRequest) error {
-	// Set default limit if not provided
-	if request.Limit == 0 {
-		request.Limit = 50
-	}
-
 	err := validation.ValidateStructWithContext(ctx, request,
 		validation.Field(&request.ChatJID, validation.Required),
-		validation.Field(&request.Limit, validation.Min(1), validation.Max(100)),
+		listLimit(&request.Limit),
 		validation.Field(&request.Offset, validation.Min(0)),
 	)
 
@@ -89,6 +79,19 @@ func validateTimerValue(value any) error {
 		}
 	}
 	return pkgError.ValidationError("timer_seconds must be one of: 0 (off), 86400 (24h), 604800 (7d), 7776000 (90d)")
+}
+
+func ValidateMarkChatAsRead(ctx context.Context, request *domainChat.MarkChatAsReadRequest) error {
+	err := validation.ValidateStructWithContext(ctx, request,
+		validation.Field(&request.ChatJID, validation.Required),
+		validation.Field(&request.Read, validation.NotNil),
+	)
+
+	if err != nil {
+		return pkgError.ValidationError(err.Error())
+	}
+
+	return nil
 }
 
 // MaxRequestChatHistoryCount caps how many older messages can be requested

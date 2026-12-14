@@ -8,11 +8,59 @@
 
 </div>
 
-[![Patreon](https://img.shields.io/badge/Support%20on-Patreon-orange.svg)](https://www.patreon.com/c/aldinokemal)
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-on%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/aldinokemal)
+[![Greptile: The War on Bugs](https://www.greptile.com/badge.svg)](https://www.greptile.com/?utm_source=oss_badge&utm_medium=readme&utm_campaign=greptile_for_open_source)
 
-**If you're using this tool to generate income, consider supporting its development by becoming a Patreon member!**
+## What's new in GOWA v10
 
-Your support helps ensure the project stays maintained and receives regular updates!
+- [CSV Blast](https://docs.gowaoss.dev/examples/scheduled-sends#gowa-blast) `v10.3`\
+  Preview personalized messages for people who opted in. Send now or schedule a start time, track each recipient's status, and pause, resume or cancel pending sends.
+- [Full PostgreSQL support](docs/neon.md) `v10.3`\
+  New installations can store sessions, chat history, scheduled messages, Blast queues and MCP OAuth data in one database. Existing installations keep their SQLite data.
+- [Voice calls (experimental)](docs/voice-calls.md) `v10.2`\
+  Make and answer one-on-one calls from the dashboard or REST API. Calls are off by default.
+- [Basic Auth for stored files](#available-environment-variables) `v10.1`\
+  Set `APP_STATICS_REQUIRE_AUTH=true` to protect QR codes and media under `/statics`.
+- [Scoped MCP access](docs/mcp-oauth.md#permissions-and-devices) `v10.0`\
+  Use OAuth to choose which actions an agent can perform and which devices it can access.
+- [Multiple webhooks per device](docs/migrasi-v10.md#webhook-delivery-and-device-settings) `v10.0`\
+  Send events such as `device.paired` and `device.disconnected` to several URLs in parallel and set the retry limit.
+- [Device-scoped WebSockets](#v10) `v10.0`\
+  Connect to `/ws?device_id=<id>` to receive events only for the selected device.
+- [API pagination](docs/migrasi-v10.md#what-changes-for-v9-users) `v10.0`\
+  REST and MCP return list items in `data` and the number of matches in `pagination.total`.
+
+## Upgrading to GOWA v10
+
+GOWA v10 changes device routes, list responses, webhook identities, and MCP permissions.
+Read the [migration guide](docs/migrasi-v10.md) before upgrading. If you pin the dashboard,
+install [gowa-ui v1.14.0](https://github.com/aldinokemal/gowa-ui/releases/tag/v1.14.0) or later first.
+
+**We will continue updating WhatsApp protocol definitions (proto) for GOWA v9 for several months after v10.0.0 ships.**
+If you need more time to migrate, pin a specific v9 release instead of using `latest`.
+Watch the [releases](https://github.com/aldinokemal/go-whatsapp-web-multidevice/releases) for v9 proto updates and update your pin when they ship.
+
+## Support GOWA
+
+**Does GOWA save you development time or power your business? Help sustain the project through GitHub Sponsors.**
+
+Sponsorship helps make time for:
+
+- Investigating bugs and keeping up with WhatsApp and whatsmeow changes.
+- Improving regression tests, documentation, and integration examples.
+- Reviewing contributions and preparing releases.
+
+Monthly sponsorship helps make ongoing maintenance more sustainable. Individuals and teams are welcome.
+
+**[Sponsor GOWA on GitHub →](https://github.com/sponsors/aldinokemal)**
+
+Not ready to sponsor? Reproducible bug reports, documentation improvements, and sharing GOWA also help.
+
+### Supported by
+
+<a href="https://www.navicat.com">
+  <img src="gallery/navicat.png" alt="Navicat" width="240">
+</a>
 
 ---
 
@@ -28,64 +76,49 @@ Download:
 - [Docker Hub](https://hub.docker.com/r/aldinokemal2104/go-whatsapp-web-multidevice/tags)
 - [GitHub Container Registry](https://github.com/aldinokemal/go-whatsapp-web-multidevice/pkgs/container/go-whatsapp-web-multidevice)
 
+## Documentation
+
+Read the detailed [GOWA documentation](https://docs.gowaoss.dev/) for setup,
+authentication, device management, webhooks, examples, and the API reference.
+The documentation tracks `main`. Check the
+release notes and `GET /app/info` when using a pinned binary or container tag.
+
+- [Experimental interactive messages](./docs/interactive-messages.md) covers native-flow buttons, location requests, and image carousels. `POST /send/interactive` (and MCP `whatsapp_send` `type: interactive`) is immediate-only; recipient compatibility varies.
+- [GOWA Blast guide](https://docs.gowaoss.dev/examples/scheduled-sends#gowa-blast) covers CSV uploads, template previews, one-time scheduling, and recipient outcomes.
+- [Webhook payloads](./docs/webhook-payload.md) describes event schemas and signing.
+- [Chatwoot](./docs/chatwoot.md), [MCP OAuth](./docs/mcp-oauth.md), [Neon](./docs/neon.md), and [media storage](./docs/media-storage.md) provide integration and operations guides.
+- [OpenAPI](./docs/openapi.yaml) defines the machine-readable REST contract, including `/send/interactive`.
+
 ## n8n Community Node
+
+For CSV Blast, use package v4.2.0 or later and workflow node version 2. Check that the server reports `blast_sends: true`. Run **Send → Preview Blast**, verify the sender and confirm consent before **Send → Create Blast**.
 
 - [n8n package](https://www.npmjs.com/package/@aldinokemal2104/n8n-nodes-gowa)
 - Go to **Settings → Community Nodes**, enter `@aldinokemal2104/n8n-nodes-gowa`, and select **Install**.
 
 ## Breaking Changes
 
-- `v6`
-  - REST mode requires `<binary> rest` instead of `<binary>`.
-    - Example: `./whatsapp rest` instead of `./whatsapp`.
-  - MCP mode required `<binary> mcp`.
-    - Example: `./whatsapp mcp`.
-- `v7`
-  - Starting with version 7.x, binaries are built with GoReleaser and can be downloaded from the
-    [latest release](https://github.com/aldinokemal/go-whatsapp-web-multidevice/releases/latest).
-- `v8`
-  - **Multi-device support**: You can now connect and manage multiple WhatsApp accounts simultaneously in a single
-    server instance.
-  - **New Device Management API**: New endpoints under `/devices` manage multiple devices.
-  - **Device scoping required**: All device-scoped REST API calls now require either:
-    - `X-Device-Id` header, or
-    - `device_id` query parameter.
-    - If only one device is registered, it is used as the default.
-  - **WebSocket device scoping**: Connect to `/ws?device_id=<id>` to scope the WebSocket connection to a specific device.
-  - **Remote UI support**: CORS allows the `Authorization` and `X-Device-Id` headers, so a standalone web UI
-    (for example, [gowa-ui](https://github.com/aldinokemal/gowa-ui)) hosted on another origin can call the API directly.
-    `GET /app/info` exposes the version and media size limits. Because browsers cannot set headers on WebSocket
-    connections, pass `/ws?device_id=<id>&authorization=<base64(user:pass)>` when Basic Auth is enabled
-    (use TLS—the credential is visible in the URL).
-  - **Webhook payload changes**: All webhook payloads now include a top-level `device_id` field identifying which
-    device received the event:
+### v10
 
-    ```json
-    {
-      "event": "message",
-      "device_id": "628123456789@s.whatsapp.net",
-      "payload": { ... }
-    }
-    ```
+- **Lists** — List endpoints return `{data, pagination: {limit, offset, total}}`. Chats, chat messages, schedules, and call logs return 25 items by default. Lists that v9 returned whole (groups, participants, contacts, blocklist, followed channels, devices, Chatwoot configs) still return every item unless `limit` is set. See the [v10 migration guide](docs/migrasi-v10.md).
+- **WebSocket** — Select the pairing slot with `/ws?device_id=<id>` before login. Each socket receives events for its selected device only. Without a selection it receives no device events. `FETCH_DEVICES` replies to that socket with at most the selected slot. Use `GET /devices` for the full inventory.
+- **MCP OAuth** — Tokens carry permissions (`whatsapp:read`, `whatsapp:send`, `whatsapp:manage`, `whatsapp:delete`, `whatsapp:session`) and an optional device allow-list. Grants from before v10 are revoked, so OAuth clients authorize again. Revoke grants before downgrading to v9, which ignores them. See [MCP OAuth](./docs/mcp-oauth.md#permissions-and-devices).
+- **Webhooks** — `group.info` reports every group setting change, not only the name; read `changes` before `name`. New `device.paired`, `device.connected`, `device.disconnected`, `call.accept`, `call.reject`, and `call.terminate` events reach webhooks whose event list is empty (all events). Device `webhook_url` values must be `http` or `https` URLs and may list several, comma-separated. Webhook URLs are delivered in parallel, and retries follow `WHATSAPP_WEBHOOK_MAX_ATTEMPTS` instead of stopping after 30 seconds.
+- **Device API** — `/devices/:device_id/...` is the only device lifecycle API. `GET /app/login`, `/app/login-with-code`, `/app/logout`, `/app/reconnect`, `/app/status`, and `/app/devices` are removed: use `GET /devices/:device_id/login`, `POST /devices/:device_id/login/code` with JSON `{"phone":"628912344551"}`, `POST /devices/:device_id/logout`, `POST /devices/:device_id/reconnect`, `GET /devices/:device_id/status`, and `GET /devices`. Passkey pairing moves from `/app/passkey` to `/devices/:device_id/passkey`. `/app` keeps only server routes (`/app/info`, `/app/metrics`).
+- **Response shapes** — `GET /group/info` returns snake_case fields (`jid`, `name`, `owner_jid`, `is_locked`, `participant_count`, `admin_count`, ...) instead of whatsmeow's PascalCase struct, the same in REST and MCP, and no longer embeds the member roster (use `/group/participants`). `GET /user/info` device entries use `user`, `agent`, `device`, `server`, `ad`. Every webhook carries `timestamp` at the top level, including `message` events.
+- **Webhook identity** — Webhook `device_id` is now the device ID REST uses (`X-Device-Id`, `/devices/:device_id`), and the account JID moves to `device_jid`. `session_id` is removed. A consumer that read `device_id` as a JID must read `device_jid` instead: the old field name stays but its value changes, so nothing fails loudly.
 
-- `v9`
-  - **MCP and API are unified under `rest`**: MCP is no longer a separate mode or process. Run
-    `./whatsapp rest` to serve both the REST API and MCP; MCP is available at `/mcp` (no standalone `mcp`
-    subcommand). See [MCP Server (Model Context Protocol)](#mcp-server-model-context-protocol) for migration
-    details.
-  - **UI moved to a separate repository**: The web dashboard is no longer bundled in this repo. It now lives at
-    [aldinokemal/gowa-ui](https://github.com/aldinokemal/gowa-ui) and ships as a single self-contained
-    `gowa-ui.html`. The server downloads the latest dashboard release at startup, verifies its SHA-256 digest,
-    caches it under `storages/ui/`, and serves it at `/`.
-    See [Web dashboard (gowa-ui)](#web-dashboard-gowa-ui) for the `APP_UI_*` settings, supply-chain pinning,
-    and air-gapped deployment.
+### v9
+
+- **MCP** — Run `./whatsapp rest` for both REST and MCP. MCP is available at `/mcp`. See the [MCP migration guide](#mcp-server-model-context-protocol).
+- **Web dashboard** — The server downloads the latest [gowa-ui](https://github.com/aldinokemal/gowa-ui) release at startup, verifies its SHA-256 digest, caches `gowa-ui.html` under `storages/ui/`, and serves it at `/`. See [Web dashboard](#web-dashboard-gowa-ui) for `APP_UI_*` settings, pinning, and offline deployment.
 
 ## Features
 
 - Send WhatsApp messages through the HTTP API. See [docs/openapi.yaml](./docs/openapi.yaml) for details.
 - **MCP (Model Context Protocol) server support** — Integrate with AI agents and tools using a standardized protocol.
-- **Optional MCP OAuth 2.1** — Connect remote MCP clients that cannot supply a Basic Auth header. See
-  [MCP OAuth](./docs/mcp-oauth.md).
+- **Optional MCP OAuth 2.1** — Connect remote MCP clients that cannot supply a Basic Auth header. On the consent
+  page you choose the permissions and devices each client may use. See [MCP OAuth](./docs/mcp-oauth.md).
 - Mention users in message text and image, video, or file captions:
   - `@phoneNumber`
   - Example: `Hello @628974812XXXX, @628974812XXXX`
@@ -94,13 +127,40 @@ Download:
   - Use the special keyword `@everyone` to automatically mention all group participants.
 - Post WhatsApp status updates.
 - Mark incoming audio messages and voice notes as played.
-- **Scheduled sends** — Send any message later, once or on a daily, weekly, or monthly repeat.
+- **Scheduled sends** — Schedule supported send types once or on a daily, weekly, or monthly repeat.
   - Add `scheduled_at` (RFC3339) and `timezone` (IANA) to a send request; `recurrence`, `weekdays`, `day_of_month`,
     `end_at`, and `occurrence_limit` control repeats.
   - Schedules survive restarts and wait for an offline device; list, pause, resume, or cancel them at
     `/send/schedules`.
+  - A failed occurrence is retried under the same WhatsApp message id, so a send whose acknowledgment was lost is not
+    retried under a fresh identity. Poll retries also reuse the persisted secret. New-protocol occurrences
+    interrupted by a restart resume the same way; legacy attempts with unknown outcomes are skipped or failed.
+    This does not guarantee exactly-once delivery.
+- **GOWA Blast** — Personalize text, image, video, or document messages for consenting private recipients from a CSV. Start now or schedule once through the dashboard or the device-scoped REST API at `/send/blasts`. Check `results.blast_sends` in `GET /app/info` for availability.
+  To start a Blast in [gowa-ui v1.17.0](https://github.com/aldinokemal/gowa-ui/releases/tag/v1.17.0) or later, open **Messaging → Blast**, upload a CSV and verify the sending account.
+  The CSV, Blast name and template must be UTF-8 without NUL bytes. A full preview validates the CSV locally and shows up to three messages. Check its `results.sender_ref` against `GET /devices/{device_id}` or `GET /devices?include_sender_ref=true`. Pass it back as `sender_ref` when creating a Blast to require the same sending account. Use a new `Idempotency-Key` for each Blast and keep it unchanged for retries. The server stores rendered messages and discards the source CSV. Run one active server per Blast database.
+- **Idempotent sends** — Add an `Idempotency-Key` header (1-255 printable ASCII characters) to an immediate REST
+  send. GOWA derives the WhatsApp message id from the key and the sending account, so repeating the request with the
+  same key returns the first send's `message_id` instead of sending again. GOWA remembers keys in memory for 24 hours and, with chat
+  storage on, in the message history after that or after a restart. Reusing a key for a send to a different recipient
+  within that memory window returns `409 IDEMPOTENCY_KEY_REUSED`. GOWA checks for a completed send before fetching or
+  uploading media. Concurrent requests may both prepare media, but only one sends it. If the history lookup fails,
+  GOWA returns an error so you can retry with the same key. Poll retries reuse the original vote encryption secret.
+  For scheduled REST sends, the key is scoped to the device slot. Repeating the key for the same recipient
+  returns the original `schedule_id` and times while the schedule is retained, even after a restart or cancellation.
+  Changing the recipient returns `409 IDEMPOTENCY_KEY_REUSED`. Use a fresh key for each new schedule.
+- **Newsletter channels** — Follow or unfollow channels, fetch metadata by JID or invite, query the channel directory, and download channel media.
+  - Read messages with `/newsletter/messages`, refresh counters with `/newsletter/message-updates`, and manage renewable live counter subscriptions with `/newsletter/live-updates`.
+  - Live subscriptions are in memory. Subscribe again after a server restart; counter events arrive as `newsletter.message` webhooks.
+- **Server metrics** — Authenticated `GET /app/metrics` reports process, memory, disk, device counts, and storage metadata without a device header as JSON.
+  `GET /metrics` serves the Prometheus text format with the same Basic Auth: per-device `gowa_device_connected` and
+  `gowa_device_logged_in`, `gowa_messages_sent_total` and `gowa_messages_received_total` by device,
+  `gowa_webhook_deliveries_total` by result, `gowa_webhook_attempts_total`, memory, and disk.
+- **Contact presence** — `POST /user/presence/subscribe` subscribes to a contact's online/offline updates, delivered through the `presence` webhook event. Sending your own presence remains under `/send/presence`.
+- **Avatar errors** — `GET /user/avatar` distinguishes `404 AVATAR_NOT_SET` from `403 AVATAR_HIDDEN`. Use the error code before invalidating a cached image.
 - **Send stickers** — Automatically convert images to WebP sticker format.
-  - Supports JPG, JPEG, PNG, WebP, and GIF formats.
+  - Supports JPG, JPEG, PNG, WebP, and GIF files or URLs. Single-frame GIFs produce static stickers.
+  - Animated GIFs require FFmpeg and webpmux. GOWA uses the system packages in `/usr/bin` on Linux and the standard Homebrew bin directory on macOS. For native Windows or custom installations, set `GOWA_STICKER_FFMPEG_PATH` and `GOWA_STICKER_WEBPMUX_PATH` to the absolute paths of the respective executables. On Unix, only the owner may have write access to each resolved executable and its containing directory. GOWA fits each frame on a transparent 512×512 canvas and preserves frame timing. GIF delays shorter than 20 ms use the usual 100 ms playback delay. Input is limited to 300 frames, 40 million cumulative canvas pixels, and the configured image size. The animated WebP limits below apply to the result.
   - Automatically resizes images to 512×512 pixels.
   - Preserves transparency in PNG images.
   - **Animated WebP stickers** are supported but must meet WhatsApp requirements:
@@ -127,16 +187,27 @@ Download:
   - `--auto-mark-read=true`
 - Automatically download media from incoming messages:
   - `--auto-download-media=false` disables automatic media downloads (default: `true`).
+  - See [Media storage and cleanup](./docs/media-storage.md) for storage locations and manual retention commands.
 - Ignore downloading status media:
   - `--ignore-status-media=true` disables downloading status media (default: `false`).
 - Automatically reject incoming calls:
   - `--auto-reject-call=true` or `WHATSAPP_AUTO_REJECT_CALL=true` (see
     [Webhook Payload](./docs/webhook-payload.md#call-events) for call events).
+- [Experimental 1:1 voice calls](./docs/voice-calls.md) in v10.2.0 reuse the paired device.
+  Set `WHATSAPP_VOIP_ENABLED=true` or `--voip-enabled=true` for browser audio,
+  REST call controls, WAV/MP3 playback and recording with consent. The optional
+  voice engine is a free, signed binary plugin included in official Docker images.
+  GOWA runs it as a child process. No separate service or new login is needed.
+  See [offline installation](./docs/voice-calls.md#install-the-voice-plugin).
 - Configurable presence on connect:
   - `--presence-on-connect=unavailable` or `WHATSAPP_PRESENCE_ON_CONNECT=unavailable`
   - `available` — Mark the account as online (suppresses phone notifications).
   - `unavailable` — Register the push name without going online (default; preserves phone notifications).
   - `none` — Skip presence entirely (the push name is not registered, so contacts may see `-` as the name).
+- Full message history on pairing:
+  - `--full-history-sync=true` or `WHATSAPP_FULL_HISTORY_SYNC=true` asks the phone for the full history when a device
+    pairs (new pairings only). `--full-history-days` / `WHATSAPP_FULL_HISTORY_DAYS` and `WHATSAPP_FULL_HISTORY_SIZE_MB`
+    bound the request.
 - Daily presence pulse:
   - `--presence-pulse-enabled=true` or `WHATSAPP_PRESENCE_PULSE_ENABLED=true` (default: `true`).
   - `--presence-pulse-interval=24h` controls how often each connected device is pulsed.
@@ -145,8 +216,13 @@ Download:
   - `--webhook="http://yourwebhook.site/handler"`
   - Short form: `-w="http://yourwebhook.site/handler"`
   - See [Webhook Payload Documentation](./docs/webhook-payload.md) for details.
-- **Per-device webhooks** — Each device can have its own webhook URL and event filters.
+- **Per-device webhooks** — Each device can have its own webhook URLs, headers, and event filters.
   - Set via API: `PATCH /devices/:device_id/webhook` with `{"webhook_url": "https://device-webhook.site/handler"}`.
+    `webhook_url` takes one URL or a comma-separated list. `webhook_headers` (an object such as
+    `{"Authorization": "Bearer abc"}`) is sent to the device's URLs only.
+    Responses expose `webhook_secret_set` and `webhook_headers_set` without revealing the values.
+    `PATCH` preserves omitted fields. Changing the URL list clears both credentials unless supplied again.
+    To clear one explicitly, send `"webhook_secret": ""` or `"webhook_headers": {}`.
   - Get via API: `GET /devices/:device_id/webhook`.
   - When a device has a custom webhook, events for that device are sent to the device-specific URL.
   - When no device webhook is set, events fall back to the global webhook (`--webhook`).
@@ -155,11 +231,27 @@ Download:
     device webhook an addition instead of a replacement: the global `--webhook` URLs still receive the
     device's events (signed with the global secret, filtered by `WHATSAPP_WEBHOOK_EVENTS`) while the
     device URL keeps its own secret and event filter.
+- **Webhook delivery** — Each URL is delivered in parallel and retried with exponential backoff
+  (`WHATSAPP_WEBHOOK_MAX_ATTEMPTS`, `WHATSAPP_WEBHOOK_RETRY_DELAY`, `WHATSAPP_WEBHOOK_TIMEOUT`). Requests carry
+  `X-Webhook-Request-Id` (stable across retries), `X-Webhook-Attempt`, and a timestamped
+  `X-Webhook-Signature-256` next to `X-Hub-Signature-256`. `WHATSAPP_WEBHOOK_HEADERS` adds headers to the global URLs.
+  See [Webhook Payload Documentation](./docs/webhook-payload.md#delivery-headers).
+- **Per-device proxy** — `PUT /devices/:device_id/proxy` with `{"proxy_url": "socks5://user:pass@host:1080"}` routes one
+  device's WhatsApp connection and media through its own proxy (`socks5`, `http`, or `https`); an empty `proxy_url`
+  returns it to `WHATSAPP_PROXY`. A connected device reconnects to apply the change. `POST /devices` also accepts
+  `proxy_url`. `POST /devices/:device_id/proxy/check` tests whether WhatsApp Web is reachable through the device's proxy,
+  or through a `proxy_url` in the body, and reports the latency. Responses mask proxy credentials.
+- **Outgoing messages in webhooks** — Messages sent from the phone already arrive as `message` events with
+  `is_from_me: true`. To also receive messages sent through GOWA's send endpoints, set
+  `--webhook-include-outgoing=true` or `WHATSAPP_WEBHOOK_INCLUDE_OUTGOING=true` (default `false`). They carry
+  `"source": "api"`. Skip `is_from_me: true` in bots that reply to every message.
 - **Webhook signatures** — Webhook requests include an HMAC-SHA-256 signature in the `X-Hub-Signature-256`
-  header, generated with the default key `secret`.
+  header. Set a private key with `--webhook-secret` or `WHATSAPP_WEBHOOK_SECRET`. The old published
+  default `secret` is not used. If no secret is configured, the process generates a random key and
+  logs a warning; that key changes on restart, so receivers should not rely on it.
 
-  Change the key with:
-  - `--webhook-secret="secret"`
+  Generate a stable key once, for example with `openssl rand -hex 32`, and set it with:
+  - `--webhook-secret="<generated key>"`
 - **Webhook payload documentation** — For detailed schemas, security implementation, and integration examples,
   see [Webhook Payload Documentation](./docs/webhook-payload.md).
 - **Webhook event filtering** — Filter which events are forwarded to your webhook with:
@@ -176,16 +268,27 @@ Download:
   | `message.edited`     | Edited messages                               |
   | `message.ack`        | Delivery and read receipts                    |
   | `message.deleted`    | Messages deleted for the user                 |
+  | `presence`           | Contact online/offline changes after presence subscription |
   | `chat_presence`      | Typing and recording indicators from contacts |
   | `group.participants` | Group member join/leave/promote/demote events |
+  | `group.info`         | Group settings changed (name, description, photo, permissions, disappearing timer, join approval, invite link) |
   | `group.joined`       | You were added to a group                     |
   | `label.edit`         | WhatsApp label metadata changed               |
   | `label.association`  | Label applied to or removed from a chat       |
   | `newsletter.joined`  | You subscribed to a newsletter/channel        |
   | `newsletter.left`    | You unsubscribed from a newsletter            |
-  | `newsletter.message` | New message(s) posted in a newsletter         |
+  | `newsletter.message` | Live counter updates from an active `/newsletter/live-updates` subscription |
   | `newsletter.mute`    | Newsletter mute setting changed               |
   | `call.offer`         | Incoming call received                        |
+  | `call.accept`        | A call was answered                           |
+  | `call.reject`        | A call was declined                           |
+  | `call.terminate`     | A call ended, including unanswered calls      |
+  | `device.logged_out`  | The device was logged out, with the reason    |
+  | `device.temporary_ban` | WhatsApp temporarily banned the account     |
+  | `device.reachout_timelock` | WhatsApp restricted starting new chats  |
+  | `device.paired`      | A QR code or pairing code was accepted        |
+  | `device.connected`   | The device connected                          |
+  | `device.disconnected` | The connection closed, with the reason       |
 
   If this setting is empty, all events are forwarded.
 - **Webhook JID filtering**
@@ -211,19 +314,32 @@ Download:
 
   **Security Warning**: This option disables TLS certificate verification and should only be used in:
   - Development or testing environments.
-  - Cloudflare tunnels, which provide their own security layer.
   - Internal networks with self-signed certificates.
 
+  A Cloudflare tunnel does not make an unverified outbound TLS connection safe.
   **For production environments**, use a valid TLS certificate (for example, from Let's Encrypt) instead of
   disabling verification.
 
 ## Configuration
 
-Configuration is loaded in this order of priority:
+GOWA uses SQLite by default. For a new installation with `--chat-storage-uri` support, set `DB_URI` to a direct
+`postgres://` or `postgresql://` connection to store sessions, keys, the device registry,
+chat history, Chatwoot mappings, schedules and Blast in one PostgreSQL database.
+MCP OAuth also uses this database when enabled. Leave `DB_KEYS_URI`, `CHAT_STORAGE_URI` and `MCP_OAUTH_DB_URI` blank for this layout.
+Run one GOWA server per database. Keep `storages/` and `statics/` mounted for media and
+queued attachments. See the [Neon setup guide](./docs/neon.md).
 
-1. Command-line flags (highest priority)
-2. Environment variables
-3. `.env` file (lowest priority)
+**Upgrading in place?** Keep your volumes. SQLite installations need no change.
+With PostgreSQL sessions, GOWA keeps each existing `storages/chatstorage.db` and
+`storages/oauth.db` independently and uses PostgreSQL for each missing store.
+Explicit `CHAT_STORAGE_URI` and `MCP_OAUTH_DB_URI` settings take precedence.
+Changing a URI does not copy existing data. [Back up the databases and volumes together](./docs/neon.md#existing-installations)
+before switching stores.
+
+Explicit flags take precedence over environment variables. The `.env` file fills
+variables missing from the process environment. Include units in durations,
+for example `APP_UI_UPDATE_INTERVAL=1h` and `CHATWOOT_WEBHOOK_SIGNATURE_TOLERANCE=5m`.
+Unitless intervals prevent startup.
 
 ### Environment Variables
 
@@ -239,12 +355,16 @@ To use environment variables:
 |-----------------------------------------|---------------------------------------------------------------|----------------------------------------------|-----------------------------------------------|
 | `APP_PORT`                              | Application port                                              | `3000`                                       | `APP_PORT=8080`                               |
 | `APP_HOST`                              | Host address to bind the server                               | `0.0.0.0`                                    | `APP_HOST=127.0.0.1`                          |
-| `APP_DEBUG`                             | Enable debug logging                                          | `false`                                      | `APP_DEBUG=true`                              |
-| `APP_OS`                                | OS name (device name in WhatsApp)                             | `GOWA`                                       | `APP_OS=MyApp`                                |
-| `APP_BASIC_AUTH`                        | Basic authentication credentials                              | -                                            | `APP_BASIC_AUTH=user1:pass1,user2:pass2`      |
+| `APP_DEBUG`                             | Enable debug logging (request paths and protocol traces can include phone numbers and device IDs) | `false`                                      | `APP_DEBUG=true`                              |
+| `APP_OS`                                | Full name for newly linked devices (`--os` overrides env)      | `GOWA <version>` when empty                  | `APP_OS=MyApp`                                |
+| `APP_TIMEZONE`                          | IANA timezone for chat, message and newsletter timestamps in REST and MCP responses, as RFC3339 with that offset. `TZ` is not used; storage, webhooks and other responses stay in UTC. Flag: `--timezone` | `UTC`                                        | `APP_TIMEZONE=Europe/Paris`                   |
+| `APP_BASIC_AUTH`                        | Basic authentication credentials. Required for a non-loopback bind, with a username and password in every entry; loopback stays open for local dev | -                             | `APP_BASIC_AUTH=user1:pass1,user2:pass2`      |
+| `APP_STATICS_REQUIRE_AUTH`              | Require API Basic Auth for QR codes and files under `/statics` (`--statics-require-auth`). Public by default. Enable only after updating clients that fetch these URLs. | `false` | `APP_STATICS_REQUIRE_AUTH=true` |
+| `APP_ALLOW_UNAUTHENTICATED`             | Expose the API with no Basic Auth on a non-loopback bind (insecure; for reverse proxies) | `false`                       | `APP_ALLOW_UNAUTHENTICATED=true`              |
+| `APP_TRUSTED_ORIGINS`                   | Extra browser origins for state-changing requests (request host and specific CORS origins are included). A reverse proxy that rewrites `Host` needs `proxy_set_header Host $host`, or `APP_TRUSTED_PROXIES` with `X-Forwarded-Host`, or the public origin listed here. App and extension origins such as `capacitor://localhost` are matched as written. `null` is never trusted: gowa-ui opened from a `file://` URL cannot make changes or open `/ws`, so serve it from gowa (the default) or from an http(s) origin listed here | -          | `APP_TRUSTED_ORIGINS=https://ui.example.com`  |
 | `APP_BASE_PATH`                         | Base path for subpath deployment                              | -                                            | `APP_BASE_PATH=/gowa`                         |
-| `APP_TRUSTED_PROXIES`                   | Trusted proxy IP ranges for reverse proxy                     | -                                            | `APP_TRUSTED_PROXIES=0.0.0.0/0`               |
-| `APP_CORS_ALLOWED_ORIGINS`              | Allowed CORS origins (any origin when empty)                  | -                                            | `APP_CORS_ALLOWED_ORIGINS=https://ui.example.com` |
+| `APP_TRUSTED_PROXIES`                   | Trusted proxy IP ranges for reverse proxy                     | -                                            | `APP_TRUSTED_PROXIES=10.0.0.5/32`               |
+| `APP_CORS_ALLOWED_ORIGINS`              | Allowed CORS origins (any origin when empty). A wildcard (`*`, the default) does not authorize state-changing requests or `/ws`; a dashboard on a separate origin must be listed in `APP_TRUSTED_ORIGINS` or here as a specific origin | -                                            | `APP_CORS_ALLOWED_ORIGINS=https://ui.example.com` |
 | `APP_UI_ENABLED`                        | Serve the downloaded gowa-ui dashboard                        | `true`                                       | `APP_UI_ENABLED=false`                        |
 | `APP_UI_AUTO_UPDATE`                    | Download and periodically refresh the latest dashboard        | `true`                                       | `APP_UI_AUTO_UPDATE=false`                    |
 | `APP_UI_REPO`                           | GitHub repository containing gowa-ui releases                 | `aldinokemal/gowa-ui`                        | `APP_UI_REPO=my-org/gowa-ui`                  |
@@ -256,24 +376,36 @@ To use environment variables:
 | `MCP_OAUTH_ENABLED`                     | Enable OAuth 2.1 authentication for MCP                       | `false`                                      | `MCP_OAUTH_ENABLED=true`                      |
 | `MCP_OAUTH_ISSUER_URL`                  | Public HTTPS OAuth issuer URL                                 | -                                            | `MCP_OAUTH_ISSUER_URL=https://gowa.example.com` |
 | `MCP_OAUTH_RESOURCE_URL`                | Optional canonical public MCP URL                             | Derived from issuer and base path            | `MCP_OAUTH_RESOURCE_URL=https://gowa.example.com/mcp` |
-| `MCP_OAUTH_DB_URI`                      | SQLite URI for OAuth clients, codes, and token hashes         | `file:storages/oauth.db`                     | `MCP_OAUTH_DB_URI=file:storages/oauth.db`     |
-| `DB_URI`                                | Database connection URI                                       | `file:storages/whatsapp.db`                  | `DB_URI=postgres://user:pass@host/db`         |
-| `DB_KEYS_URI`                           | Optional database URI for encryption/session key cache. Leave blank to use `DB_URI`; avoid in-memory storage in production because restarts can lose WhatsApp session state. | - | `DB_KEYS_URI=file:storages/whatsapp-keys.db?_foreign_keys=on` |
-| `CHAT_STORAGE_MAX_OPEN_CONNS`           | Maximum concurrent SQLite connections for chat storage        | `5`                                          | `CHAT_STORAGE_MAX_OPEN_CONNS=10`              |
+| `MCP_OAUTH_DB_URI`                      | Optional SQLite or PostgreSQL URI for OAuth clients, consents, codes and token hashes | PostgreSQL `DB_URI` or `file:storages/oauth.db` | `MCP_OAUTH_DB_URI=file:storages/oauth.db` |
+| `DB_URI`                                | WhatsApp session store. A PostgreSQL URI supplies the default for new chat and OAuth stores. Without an effective TLS setting, remote hosts use `sslmode=verify-full` and loopback addresses and Unix sockets use `disable`. | `file:storages/whatsapp.db` | `DB_URI=postgres://user:pass@host/db?sslmode=verify-full` |
+| `DB_KEYS_URI`                           | Optional database URI for encryption/session key cache. Leave blank to use `DB_URI`; avoid in-memory storage in production because restarts can lose WhatsApp session state. A Postgres URI gets the same `sslmode` default as `DB_URI`. | - | `DB_KEYS_URI=file:storages/whatsapp-keys.db?_foreign_keys=on` |
+| `CHAT_STORAGE_URI`                      | Optional SQLite or PostgreSQL URI for the registry, chat and message history, Chatwoot mappings, schedules and Blast. CLI flag `--chat-storage-uri`. | PostgreSQL `DB_URI` or `file:storages/chatstorage.db` | `CHAT_STORAGE_URI=file:storages/chatstorage.db` |
+| `CHAT_STORAGE_MAX_OPEN_CONNS`           | Maximum open connections in the chat storage pool             | `5`                                          | `CHAT_STORAGE_MAX_OPEN_CONNS=10`              |
 | `WHATSAPP_AUTO_REPLY`                   | Auto-reply message                                            | -                                            | `WHATSAPP_AUTO_REPLY="Auto reply message"`    |
 | `WHATSAPP_AUTO_MARK_READ`               | Auto-mark incoming messages as read                           | `false`                                      | `WHATSAPP_AUTO_MARK_READ=true`                |
 | `WHATSAPP_AUTO_DOWNLOAD_MEDIA`          | Auto-download media from incoming messages                    | `true`                                       | `WHATSAPP_AUTO_DOWNLOAD_MEDIA=false`          |
 | `WHATSAPP_IGNORE_STATUS_MEDIA`          | Ignore downloading status media (status@broadcast)            | `false`                                      | `WHATSAPP_IGNORE_STATUS_MEDIA=true`           |
 | `WHATSAPP_AUTO_REJECT_CALL`             | Auto-reject incoming WhatsApp calls                           | `false`                                      | `WHATSAPP_AUTO_REJECT_CALL=true`              |
+| `WHATSAPP_VOIP_ENABLED`                 | Enable the optional signed voice plugin                       | `false`                                      | `WHATSAPP_VOIP_ENABLED=true`                  |
+| `WHATSAPP_VOIP_PLUGIN_PATH`             | Signed local executable for offline use                       | Empty                                        | `WHATSAPP_VOIP_PLUGIN_PATH=/opt/voice/worker` |
 | `WHATSAPP_WEBHOOK`                      | Webhook URL(s) for events (comma-separated)                   | -                                            | `WHATSAPP_WEBHOOK=https://webhook.site/xxx`   |
-| `WHATSAPP_WEBHOOK_SECRET`               | Webhook secret for validation                                 | `secret`                                     | `WHATSAPP_WEBHOOK_SECRET=super-secret-key`    |
+| `WHATSAPP_WEBHOOK_SECRET`               | Webhook HMAC secret; generate one with `openssl rand -hex 32`. Empty or a published value (`secret`, `super-secret-key`, `your-private-key`) is replaced by a random per-process key | -            | `WHATSAPP_WEBHOOK_SECRET=<generated key>`    |
 | `WHATSAPP_WEBHOOK_INSECURE_SKIP_VERIFY` | Skip TLS verification for webhooks (insecure)                 | `false`                                      | `WHATSAPP_WEBHOOK_INSECURE_SKIP_VERIFY=true`  |
 | `WHATSAPP_WEBHOOK_EVENTS`               | Whitelist of events to forward (comma-separated, empty = all) | -                                            | `WHATSAPP_WEBHOOK_EVENTS=message,message.ack` |
 | `WHATSAPP_WEBHOOK_IGNORE_JIDS`          | JIDs/wildcards to skip when forwarding (comma-separated)      | -                                            | `WHATSAPP_WEBHOOK_IGNORE_JIDS=@g.us`          |
+| `WHATSAPP_WEBHOOK_ALL_DEVICE_RECEIPTS`  | Forward all linked-device receipts; consumers must handle duplicates and out-of-order updates   | `false`                                      | `WHATSAPP_WEBHOOK_ALL_DEVICE_RECEIPTS=true`   |
+| `WHATSAPP_WEBHOOK_INCLUDE_OUTGOING`     | Also send messages sent through the API as `message` events (`is_from_me: true`, `source: "api"`) | `false` | `WHATSAPP_WEBHOOK_INCLUDE_OUTGOING=true` |
 | `WHATSAPP_WEBHOOK_DEVICE_MERGE_GLOBAL`  | Per-device webhook adds to the global URLs instead of replacing them | `false`                               | `WHATSAPP_WEBHOOK_DEVICE_MERGE_GLOBAL=true`   |
+| `WHATSAPP_WEBHOOK_HEADERS`              | Extra headers for the global webhook URLs (`Name: value`, comma-separated) | -                                       | `WHATSAPP_WEBHOOK_HEADERS="Authorization: Bearer abc"` |
+| `WHATSAPP_WEBHOOK_MAX_ATTEMPTS`         | Delivery attempts per webhook URL, the first included (1-20)  | `5`                                          | `WHATSAPP_WEBHOOK_MAX_ATTEMPTS=8`             |
+| `WHATSAPP_WEBHOOK_RETRY_DELAY`          | Wait before the first retry (0-1m); doubles after each failure, capped at 1m | `1s`                                 | `WHATSAPP_WEBHOOK_RETRY_DELAY=5s`             |
+| `WHATSAPP_WEBHOOK_TIMEOUT`              | HTTP timeout of one webhook attempt (at most 2m)              | `10s`                                        | `WHATSAPP_WEBHOOK_TIMEOUT=15s`                |
 | `WHATSAPP_ACCOUNT_VALIDATION`           | Enable account validation                                     | `true`                                       | `WHATSAPP_ACCOUNT_VALIDATION=false`           |
 | `WHATSAPP_PRESENCE_ON_CONNECT`          | Presence on connect: `available`, `unavailable`, or `none`    | `unavailable`                                | `WHATSAPP_PRESENCE_ON_CONNECT=unavailable`    |
-| `WHATSAPP_PROXY`                        | Outbound proxy for the WhatsApp WebSocket (SOCKS5/HTTP/HTTPS) | -                                            | `WHATSAPP_PROXY=socks5://user:pass@host:1080` |
+| `WHATSAPP_FULL_HISTORY_SYNC`            | Pair as Desktop and ask the phone for the FULL history (new pairings only) | `false`                                      | `WHATSAPP_FULL_HISTORY_SYNC=true`             |
+| `WHATSAPP_FULL_HISTORY_DAYS`            | Days of history requested when full history sync is on        | `3650`                                       | `WHATSAPP_FULL_HISTORY_DAYS=365`              |
+| `WHATSAPP_FULL_HISTORY_SIZE_MB`         | Size limit (MB) requested when full history sync is on        | `10240`                                      | `WHATSAPP_FULL_HISTORY_SIZE_MB=2048`          |
+| `WHATSAPP_PROXY`                        | Outbound proxy for the WhatsApp WebSocket (SOCKS5/HTTP/HTTPS); a device's own proxy wins | -                    | `WHATSAPP_PROXY=socks5://user:pass@host:1080` |
 | `WHATSAPP_PRESENCE_PULSE_ENABLED`       | Enable daily available/unavailable presence pulse             | `true`                                       | `WHATSAPP_PRESENCE_PULSE_ENABLED=false`       |
 | `WHATSAPP_PRESENCE_PULSE_INTERVAL`      | Interval between presence pulses                              | `24h`                                        | `WHATSAPP_PRESENCE_PULSE_INTERVAL=24h`        |
 | `WHATSAPP_PRESENCE_PULSE_DURATION`      | Duration to stay available during each pulse                  | `5m`                                         | `WHATSAPP_PRESENCE_PULSE_DURATION=5m`         |
@@ -291,17 +423,22 @@ To use environment variables:
 | `CHATWOOT_IMPORT_MEDIA_WITH_REST`       | Upload direct-DB import media rows through Chatwoot REST       | `false`                                      | `CHATWOOT_IMPORT_MEDIA_WITH_REST=true`        |
 | `CHATWOOT_AUTO_CREATE`                  | Auto-create or reuse the Chatwoot API inbox at startup        | `false`                                      | `CHATWOOT_AUTO_CREATE=true`                   |
 | `CHATWOOT_INBOX_NAME`                   | Inbox name used when auto-create is enabled                   | `WhatsApp`                                   | `CHATWOOT_INBOX_NAME=WhatsApp Support`        |
-| `CHATWOOT_WEBHOOK_URL`                  | Public GOWA Chatwoot reply webhook URL                        | -                                            | `CHATWOOT_WEBHOOK_URL=https://api.example.com/chatwoot/webhook?secret=shared` |
-| `CHATWOOT_WEBHOOK_SECRET`               | Shared secret required for incoming Chatwoot webhooks          | -                                            | `CHATWOOT_WEBHOOK_SECRET=shared`              |
+| `CHATWOOT_WEBHOOK_URL`                  | Public GOWA Chatwoot reply webhook URL                        | -                                            | `CHATWOOT_WEBHOOK_URL=https://api.example.com/chatwoot/webhook` |
+| `CHATWOOT_WEBHOOK_SECRET`               | Secret for incoming Chatwoot webhooks (verifies Chatwoot's signature). Empty rejects calls | -               | `CHATWOOT_WEBHOOK_SECRET=channel-webhook-secret` |
+| `CHATWOOT_WEBHOOK_ALLOW_UNSIGNED`       | Accept Chatwoot webhooks when no secret is configured (insecure) | `false`                                  | `CHATWOOT_WEBHOOK_ALLOW_UNSIGNED=true`        |
+| `CHATWOOT_WEBHOOK_SIGNATURE_TOLERANCE`  | Maximum age of a signed Chatwoot webhook's timestamp           | `5m`                                         | `CHATWOOT_WEBHOOK_SIGNATURE_TOLERANCE=2m`     |
 | `CHATWOOT_REOPEN_CONVERSATION`          | Reopen resolved Chatwoot conversations for returning contacts  | `true`                                       | `CHATWOOT_REOPEN_CONVERSATION=false`          |
 | `CHATWOOT_CONVERSATION_PENDING`         | Create new Chatwoot conversations as pending                  | `false`                                      | `CHATWOOT_CONVERSATION_PENDING=true`          |
 | `CHATWOOT_IGNORE_JIDS`                  | JIDs or wildcards to exclude from Chatwoot forwarding          | -                                            | `CHATWOOT_IGNORE_JIDS=@g.us,628123@s.whatsapp.net` |
 | `CHATWOOT_SIGN_MSG`                     | Prefix Chatwoot agent replies with the agent name             | `false`                                      | `CHATWOOT_SIGN_MSG=true`                      |
 | `CHATWOOT_SIGN_DELIMITER`               | Delimiter between Chatwoot agent signature and message body   | `\n\n`                                       | `CHATWOOT_SIGN_DELIMITER=" - "`               |
+| `CHATWOOT_FORWARD_REST_SENDS`           | Mirror immediate REST text and file sends to the sending device’s Chatwoot inbox | `false`                     | `CHATWOOT_FORWARD_REST_SENDS=true`            |
 | `CHATWOOT_FORWARD_EDITS`                | Mirror WhatsApp edits into Chatwoot threaded notes            | `true`                                       | `CHATWOOT_FORWARD_EDITS=false`                |
 | `CHATWOOT_FORWARD_DELETES`              | Mirror WhatsApp delete-for-everyone events into Chatwoot notes | `true`                                      | `CHATWOOT_FORWARD_DELETES=false`              |
+| `CHATWOOT_EVENTS`                       | Events forwarded to Chatwoot (empty = follow `WHATSAPP_WEBHOOK_EVENTS`) | -                                   | `CHATWOOT_EVENTS=message`                     |
 | `CHATWOOT_MESSAGE_READ`                 | Sync read state for linked WhatsApp/Chatwoot messages         | `false`                                      | `CHATWOOT_MESSAGE_READ=true`                  |
 | `CHATWOOT_MESSAGE_DELETE`               | Delete linked opposite-side messages when deletion is reported | `false`                                     | `CHATWOOT_MESSAGE_DELETE=true`                |
+| `CHATWOOT_REVOKE_ON_DELETE`             | Revoke on WhatsApp the messages deleted in Chatwoot only      | `false`                                      | `CHATWOOT_REVOKE_ON_DELETE=true`              |
 
 **Documentation:**
 
@@ -317,7 +454,7 @@ Run `./whatsapp --help` to see all command-line flags.
 
 ### System Requirements
 
-- **Go 1.26.0 or later** (when building from source)
+- **Go 1.27.5 or later** (when building from source)
 - **FFmpeg** (for media processing)
 
 ### Supported Platforms
@@ -330,6 +467,7 @@ Run `./whatsapp --help` to see all command-line flags.
 
 - macOS:
   - `brew install ffmpeg webp`
+  - For animated GIF stickers, install `ffmpeg-full` if your FFmpeg lacks the `libwebp` encoder. GOWA prefers Homebrew's `ffmpeg-full` for GIF conversion when installed.
   - `export CGO_CFLAGS_ALLOW="-Xpreprocessor"`
 - Linux:
   - `sudo apt update`
@@ -340,7 +478,7 @@ Run `./whatsapp --help` to see all command-line flags.
     to `PATH`.
 
 > **Note**: The `webp` package provides `cwebp` (encoder), `dwebp` (decoder), and `webpmux` (frame extractor) tools.
-> FFmpeg is required for media processing. The libwebp tools (`webpmux` + `dwebp`) are used for animated WebP sticker support.
+> Static stickers use `cwebp` if FFmpeg cannot encode WebP. Animated WebP stickers use `webpmux` and `dwebp`.
 
 ## How to use
 
@@ -355,6 +493,10 @@ Run `./whatsapp --help` to see all command-line flags.
 ### Docker
 
 Docker avoids the need to install Go, FFmpeg, and libwebp directly on the host.
+Official images since v10.2.0 ship the [voice plugin](docs/voice-calls.md) for Linux
+AMD64, ARM64 and ARMv7 under `/opt/gowa-voip`. Voice is off by default.
+Building an image from source requires the pinned public plugin assets or
+an [offline release directory](docs/voice-plugin.md#docker-builds).
 
 1. Clone the repository: `git clone https://github.com/aldinokemal/go-whatsapp-web-multidevice`.
 2. Open the cloned directory in a terminal.
@@ -375,7 +517,8 @@ Docker avoids the need to install Go, FFmpeg, and libwebp directly on the host.
    - Windows: `.\whatsapp.exe rest`
 6. Open `http://localhost:3000` in a browser.
 
-Run `./whatsapp --help` (or `.\whatsapp.exe --help` on Windows) to see all flags.
+Run `./whatsapp --help` (or `.\whatsapp.exe --help` on Windows) to see all flags. Run `./whatsapp version` to
+print only the version number (for example, `9.6.0`).
 
 ### Cross-compile for Raspberry Pi (ARM)
 
@@ -410,20 +553,65 @@ running, the MCP endpoint is available at `http://<host>:<port><base-path>/mcp` 
 
 #### Available MCP Tools
 
-There are six consolidated tools; agents choose behavior through a `type`/`action` argument instead of one tool per
+There are eight consolidated tools; agents choose behavior through a `type`/`action` argument instead of one tool per
 operation:
 
 | Tool               | `type` / `action` values                                                                                                                                     |
 |--------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `whatsapp_send`    | `text`, `image`, `video`, `audio`, `document`, `sticker`, `location`, `contact`, `poll`, `link`, `forward`                                                    |
+| `whatsapp_send`    | `text`, `image`, `video`, `audio`, `document`, `sticker`, `location`, `contact`, `poll`, `link`, `forward`, `interactive`, `chat_presence`, `presence`        |
 | `whatsapp_schedule` | `list`, `get`, `pause`, `resume`, `cancel`                                                                                                                    |
-| `whatsapp_message` | `react`, `edit`, `revoke`, `delete`, `mark_read`, `mark_played`, `star`, `unstar`, `download_media`                                                           |
-| `whatsapp_chat`    | `list_chats`, `list_contacts`, `get_messages`, `archive`                                                                                                      |
-| `whatsapp_group`   | `create`, `join_with_link`, `leave`, `info`, `participants`, `add_participants`, `remove_participants`, `promote`, `demote`, `invite_link`, `set_name`, `set_topic`, `set_settings`, `join_requests`, `manage_join_requests` |
+| `whatsapp_message` | `react`, `edit`, `revoke`, `delete`, `mark_read`, `mark_played`, `star`, `unstar`, `pin`, `unpin`, `download_media`                                           |
+| `whatsapp_chat`    | `list_chats`, `list_contacts`, `get_messages`, `archive`, `pin`, `read`, `set_disappearing`, `request_history`                                                |
+| `whatsapp_group`   | `create`, `join_with_link`, `info_from_link`, `leave`, `info`, `participants`, `add_participants`, `remove_participants`, `promote`, `demote`, `invite_link`, `set_name`, `set_topic`, `set_settings`, `set_photo`, `remove_photo`, `join_requests`, `manage_join_requests` |
 | `whatsapp_app`     | `status`, `login_qr`, `login_code`, `logout`, `reconnect`                                                                                                     |
+| `whatsapp_newsletter` | `follow`, `unfollow`, `info`, `directory`, `messages`, `message_updates`, `live_updates_subscribe`, `live_updates_unsubscribe`, `live_updates_list`        |
+| `whatsapp_user`    | `info`, `check`, `business_profile`, `avatar`, `subscribe_presence`, `set_push_name`, `my_privacy`, `my_groups`, `my_newsletters`, `my_contacts_detailed` |
+
+For `whatsapp_message` actions `pin` and `unpin`, supply the chat’s `phone` and the original
+`message_id` stored for the selected device. `pin` accepts an optional `duration` in seconds
+(`86400`, `604800`, or `2592000`, default `604800`). A successful response acknowledges the request.
 
 `whatsapp_send` also accepts `scheduled_at`, `timezone`, `recurrence`, `weekdays`, `day_of_month`, `end_at`, and
-`occurrence_limit` to schedule the message instead of sending it now; manage the result with `whatsapp_schedule`.
+`occurrence_limit` to schedule the message instead of sending it now (except `interactive`, `chat_presence`, and `presence`); manage the result with `whatsapp_schedule`.
+
+For `whatsapp_message` with `action: "download_media"`, the default `return: "path"` gives the server-local path.
+Remote clients can set `return: "content"` to receive media from the specified chat and message on the selected device.
+Content mode requires GOWA's built-in Basic Auth or MCP OAuth. Both use accounts configured in `APP_BASIC_AUTH`.
+The result's `content` array contains a text summary followed by an image, audio, or embedded binary resource block
+with its MIME type. Clients must support the corresponding block to use the file. `structuredContent` contains only
+metadata. The inline limit is 5 MiB before Base64 encoding. GOWA rejects larger files before downloading when
+the message reports their size. Otherwise it bounds the transfer and checks the downloaded bytes. The error gives
+the media type and size, or a lower bound when the transfer stops early.
+
+#### Uploading a private document
+
+From a connected MCP client, call `whatsapp_send` with a local file's bytes in `content_base64`.
+Use the configured Basic Auth credentials or MCP OAuth token for the connection. These example
+tool arguments send a text attachment containing `Hello!` and a newline. Replace the example
+recipient and device ID with your own.
+
+```json
+{
+  "type": "document",
+  "phone": "12025550123",
+  "device_id": "office",
+  "filename": "note.txt",
+  "mime_type": "text/plain",
+  "content_base64": "SGVsbG8hCg=="
+}
+```
+
+Encode the file on the client with standard Base64. `filename` is an optional display name.
+For a document, supply a concrete MIME type such as `application/pdf`. If omitted, GOWA
+uses the filename extension and then the bytes. Documents accept general file types. Images, video, audio, and stickers use their
+respective format checks. To send a public document by URL, pass `file_url` as the sole media
+source. The existing URL policy blocks private and loopback addresses by default.
+
+The MCP HTTP endpoint accepts up to 4 MiB (4,194,304 bytes) for the entire JSON request.
+Base64 takes four characters per three file bytes, so an inline file must be smaller than
+3 MiB, with room left for the tool arguments and JSON envelope. A reverse proxy may impose
+a smaller limit. For larger private documents, use a multipart `file` upload to
+`POST /send/file`, which accepts documents up to 50,000,000 bytes.
 
 #### Device selection
 
@@ -432,6 +620,22 @@ every tool call on that connection. If omitted, it falls back to the default dev
 call can override it with an optional `device_id` argument.
 
 ### MCP Configuration
+
+#### Connect with Codex CLI or Claude Code
+
+With GOWA running, run the command for your client. Replace `http://localhost:3000/mcp` with your full endpoint (for example, `https://gowa.example.com/mcp`) if you use a remote server or a base path.
+
+```bash
+# Codex CLI
+codex mcp add gowa-local --url http://localhost:3000/mcp
+
+# Claude Code
+claude mcp add --transport http gowa-local http://localhost:3000/mcp
+```
+
+Run `codex mcp list` or `claude mcp list` to check that `gowa-local` is registered. If OAuth is enabled, follow the sign-in prompts. For Basic Auth or multiple devices, configure the headers below in your client.
+
+#### Client headers
 
 Point your MCP client at the `/mcp` endpoint. It inherits the REST server's Basic Auth, so include the same
 `Authorization` header your REST calls use:
@@ -528,7 +732,6 @@ services:
       - rest
       - --basic-auth=admin:admin
       - --port=3000
-      - --debug=true
       - --os=Chrome
       - --account-validation=false
 
@@ -554,7 +757,6 @@ services:
       - rest
       - --basic-auth=admin:admin
       - --port=3000
-      - --debug=true
       - --os=Chrome
       - --account-validation=false
 
@@ -579,7 +781,6 @@ services:
     environment:
       - APP_BASIC_AUTH=admin:admin
       - APP_PORT=3000
-      - APP_DEBUG=true
       - APP_OS=Chrome
       - WHATSAPP_ACCOUNT_VALIDATION=false
 
@@ -604,7 +805,6 @@ services:
     environment:
       - APP_BASIC_AUTH=admin:admin
       - APP_PORT=3000
-      - APP_DEBUG=true
       - APP_OS=Chrome
       - WHATSAPP_ACCOUNT_VALIDATION=false
 
@@ -635,10 +835,15 @@ You may also fork or modify the source code.
 
 - Check [docs/openapi.yaml](./docs/openapi.yaml) for detailed API specifications.
 - Use [Swagger Editor](https://editor.swagger.io) to visualize the API.
+- See the [official Go, Node, and PHP SDKs](./docs/sdk/readme.md) for installation and release details.
 - Generate HTTP clients using [openapi-generator](https://openapi-generator.tech/#try).
 
 | Status   | Operation                              | Method | URL                                 |
 |----------|----------------------------------------|--------|-------------------------------------|
+| ✅       | Server Metrics                         | GET    | /app/metrics                        |
+| ✅       | Prometheus Metrics                     | GET    | /metrics                            |
+| ✅       | Subscribe Contact Presence             | POST   | /user/presence/subscribe             |
+| Experimental | Send Buttons, Location Request, Carousel | POST | /send/interactive                   |
 | ✅       | Health Check                           | GET    | /health                             |
 | ✅       | List Devices                           | GET    | /devices                            |
 | ✅       | Add Device                             | POST   | /devices                            |
@@ -649,17 +854,14 @@ You may also fork or modify the source code.
 | ✅       | Logout Device                          | POST   | /devices/:device_id/logout          |
 | ✅       | Reconnect Device                       | POST   | /devices/:device_id/reconnect       |
 | ✅       | Get Device Status                      | GET    | /devices/:device_id/status          |
+| ✅       | Passkey Pairing Status                 | GET    | /devices/:device_id/passkey         |
+| ✅       | Passkey Pairing Response               | POST   | /devices/:device_id/passkey/response |
+| ✅       | Confirm Passkey Pairing                | POST   | /devices/:device_id/passkey/confirm |
 | ✅       | Get Device Webhook                     | GET    | /devices/:device_id/webhook         |
 | ✅       | Set Device Webhook                     | PATCH  | /devices/:device_id/webhook         |
-| ✅       | Log In with QR Code                    | GET    | /app/login                          |
-| ✅       | Log In with Pairing Code               | GET    | /app/login-with-code                |
-| ✅       | Passkey Pairing Status                 | GET    | /app/passkey                        |
-| ✅       | Passkey Pairing Response               | POST   | /app/passkey/response               |
-| ✅       | Confirm Passkey Pairing                | POST   | /app/passkey/confirm                |
-| ✅       | Logout                                 | GET    | /app/logout                         |
-| ✅       | Reconnect                              | GET    | /app/reconnect                      |
-| ✅       | Devices                                | GET    | /app/devices                        |
-| ✅       | Connection Status                      | GET    | /app/status                         |
+| ✅       | Get Device Proxy                       | GET    | /devices/:device_id/proxy           |
+| ✅       | Set Device Proxy                       | PUT    | /devices/:device_id/proxy           |
+| ✅       | Check Device Proxy                     | POST   | /devices/:device_id/proxy/check     |
 | ✅       | App Info (version, limits)             | GET    | /app/info                           |
 | ✅       | User Info                              | GET    | /user/info                          |
 | ✅       | User Avatar                            | GET    | /user/avatar                        |
@@ -669,6 +871,7 @@ You may also fork or modify the source code.
 | ✅       | List My Newsletters                    | GET    | /user/my/newsletters                |
 | ✅       | Get My Privacy Settings                | GET    | /user/my/privacy                    |
 | ✅       | List My Contacts                       | GET    | /user/my/contacts                   |
+| ✅       | List My Contacts (detailed names)      | GET    | /user/my/contacts/detailed          |
 | ✅       | Check WhatsApp User                    | GET    | /user/check                         |
 | ✅       | Get Business Profile                   | GET    | /user/business-profile              |
 | ✅       | Send Message                           | POST   | /send/message                       |
@@ -688,6 +891,14 @@ You may also fork or modify the source code.
 | ✅       | Pause Scheduled Send                   | POST   | /send/schedules/:schedule_id/pause  |
 | ✅       | Resume Scheduled Send                  | POST   | /send/schedules/:schedule_id/resume |
 | ✅       | Cancel Scheduled Send                  | POST   | /send/schedules/:schedule_id/cancel |
+| ✅       | Preview a Blast                        | POST   | /send/blasts/preview                |
+| ✅       | Create a Blast                         | POST   | /send/blasts                        |
+| ✅       | List Blasts                            | GET    | /send/blasts                        |
+| ✅       | Get a Blast                            | GET    | /send/blasts/:id                    |
+| ✅       | List Blast Recipients                  | GET    | /send/blasts/:id/recipients         |
+| ✅       | Pause a Blast                          | POST   | /send/blasts/:id/pause              |
+| ✅       | Resume a Blast                         | POST   | /send/blasts/:id/resume             |
+| ✅       | Cancel a Blast                         | POST   | /send/blasts/:id/cancel             |
 | ✅       | Revoke Message                         | POST   | /message/:message_id/revoke         |
 | ✅       | React Message                          | POST   | /message/:message_id/reaction       |
 | ✅       | Delete Message                         | POST   | /message/:message_id/delete         |
@@ -696,9 +907,19 @@ You may also fork or modify the source code.
 | ✅       | Mark Audio Message as Played           | POST   | /message/:message_id/played         |
 | ✅       | Star Message                           | POST   | /message/:message_id/star           |
 | ✅       | Unstar Message                         | POST   | /message/:message_id/unstar         |
+| ✅       | Pin Message                            | POST   | /message/:message_id/pin            |
+| ✅       | Unpin Message                          | POST   | /message/:message_id/unpin          |
 | ✅       | Forward Message                        | POST   | /message/:message_id/forward        |
 | ✅       | Download Message Media                 | GET    | /message/:message_id/download       |
 | ✅       | Reject Call                            | POST   | /call/reject                        |
+| ✅       | Get Call Logs                          | GET    | /call/logs                          |
+| Beta     | Start Voice Call                       | POST   | /call/start                         |
+| Beta     | Answer Voice Call                      | POST   | /call/answer                        |
+| Beta     | Hang Up Voice Call                     | POST   | /call/hangup                        |
+| Beta     | Voice Call Status                      | GET    | /call/status                        |
+| Beta     | Live Voice Audio                       | WS     | /call/audio                         |
+| Beta     | Playback and Recording Controls        | POST   | /call/media                         |
+| Beta     | Download Call Recording                | GET    | /call/recording                     |
 | ✅       | Join Group with Link                   | POST   | /group/join-with-link               |
 | ✅       | Get Group Info from Link               | GET    | /group/info-from-link               |
 | ✅       | Get Group Info                         | GET    | /group/info                         |
@@ -719,13 +940,21 @@ You may also fork or modify the source code.
 | ✅       | Set Group Announcement Mode            | POST   | /group/announce                     |
 | ✅       | Set Group Topic                        | POST   | /group/topic                        |
 | ✅       | Get Group Invite Link                  | GET    | /group/invite-link                  |
+| ✅       | Follow Newsletter                      | POST   | /newsletter/follow                  |
 | ✅       | Unfollow Newsletter                    | POST   | /newsletter/unfollow                |
+| ✅       | Get Newsletter Info (JID or invite)    | GET    | /newsletter/info                    |
+| ✅       | Search Newsletter Directory            | GET    | /newsletter/directory               |
 | ✅       | Get Newsletter Messages                | GET    | /newsletter/messages                |
+| ✅       | Get Newsletter Message Updates         | GET    | /newsletter/message-updates         |
+| ✅       | List Newsletter Live Updates           | GET    | /newsletter/live-updates            |
+| ✅       | Subscribe Newsletter Live Updates      | POST   | /newsletter/live-updates            |
+| ✅       | Unsubscribe Newsletter Live Updates    | DELETE | /newsletter/live-updates            |
 | ✅       | Download Newsletter Message Media      | GET    | /newsletter/messages/{server_id}/download |
 | ✅       | Get Chat List                          | GET    | /chats                              |
 | ✅       | Get Chat Messages                      | GET    | /chat/:chat_jid/messages            |
 | ✅       | Pin Chat                               | POST   | /chat/:chat_jid/pin                 |
 | ✅       | Archive Chat                           | POST   | /chat/:chat_jid/archive             |
+| ✅       | Mark Chat as Read or Unread            | POST   | /chat/:chat_jid/read                |
 | ✅       | Set Disappearing Messages              | POST   | /chat/:chat_jid/disappearing        |
 | ✅       | Request Chat History (Load Older Msgs) | POST   | /chat/:chat_jid/history             |
 | ✅       | Chatwoot Sync History                  | POST   | /chatwoot/sync                      |
@@ -741,9 +970,13 @@ You may also fork or modify the source code.
 
 **Notes:**
 
-- `*List My Groups`: Returns a maximum of 500 groups because of a WhatsApp protocol limitation. WhatsApp's servers,
-  not this API, enforce the limit. See the [whatsmeow source](https://github.com/tulir/whatsmeow/blob/main/group.go)
-  for details.
+- List My Groups returns every group summary by default; send `limit` (1-100) and `offset` to read it in
+  pages. GOWA filters the groups returned by WhatsApp for the selected device. WhatsApp answers this query once and has
+  capped it at 500 groups ([#553](https://github.com/aldinokemal/go-whatsapp-web-multidevice/issues/553)), so
+  `pagination.total` counts what WhatsApp returned. On unreleased builds, set `participants=true`
+  (MCP `whatsapp_user`, action `my_groups`, `"participants": true`)
+  to include members of each returned group without extra WhatsApp requests. Use `/group/participants`
+  for display names or member pagination, or export one group as CSV. [v10 migration guide](docs/migrasi-v10.md)
 - `/health` is public and always registered at the root path, even when `APP_BASE_PATH` is set.
 - Chatwoot routes are registered only when `CHATWOOT_ENABLED=true`.
 
@@ -796,3 +1029,4 @@ export CGO_CFLAGS_ALLOW="-Xpreprocessor"
 
 - This project is unofficial and not affiliated with WhatsApp.
 - Use the official WhatsApp Business Platform when you require a supported, production-grade integration.
+- This project follows the [Code of Conduct](./CODE_OF_CONDUCT.md).
